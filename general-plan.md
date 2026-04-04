@@ -5,7 +5,8 @@
 | Компонент | Технология |
 |---|---|
 | Фронтенд | Vue 3 + Vite + Pinia |
-| Бэкенд | Symfony 7 + API Platform 3 |
+| Бэкенд | Symfony 8 + API Platform 4 |
+| API | REST (OpenAPI 3.x auto) + GraphQL (для дашборда/таблиц) |
 | Async | Symfony Messenger + RabbitMQ |
 | БД | PostgreSQL + pgvector (vector(1536)) |
 | Очередь | RabbitMQ |
@@ -13,7 +14,20 @@
 | Хранилище файлов | Яндекс S3 |
 | Эмбеддинги | OpenAI text-embedding-3-small |
 | LLM | OpenAI gpt-4o-mini (SSE streaming) |
-| Деплой | Docker Compose (один файл для MVP) |
+| Деплой | Docker Compose (`build/docker-compose.yml`) |
+
+### REST vs GraphQL — разделение ответственности
+
+| Эндпоинт | Протокол | Почему |
+|---|---|---|
+| `POST /api/files` | REST | multipart upload, нет в GraphQL |
+| `GET /api/files/{id}/status` | REST | polling, простота |
+| `POST /api/chat` | REST (SSE) | streaming — subscriptions GraphQL сложнее |
+| Dashboard, таблица с фильтрами | **GraphQL** | фронт сам выбирает поля, гибкие фильтры |
+| `GET /api/schema` | REST | простой кэшируемый запрос |
+
+API Platform 4 генерирует оба протокола из одних Entity-атрибутов.  
+GraphQL включается через `api_platform.graphql.enabled: true`.
 
 ---
 
@@ -264,8 +278,27 @@ GET /api/schema → объединённые колонки всех актив�
 
 ```
 /
-├── docker-compose.yml
-├── .env
+├── general-plan.md
+├── setup.md                              ← команды для воспроизведения скелетонов
+├── env.md                                ← шаблоны .env файлов
+├── docs/
+│   ├── api/
+│   │   └── openapi.yaml                  ← spec-first контракт REST эндпоинтов
+│   ├── db/
+│   │   └── erd.md                        ← Mermaid ERD (media_files, media_rows, embeddings)
+│   ├── infra/
+│   │   └── architecture.md               ← Mermaid контейнеры и зависимости
+│   └── flows/
+│       └── user-flows.md                 ← Mermaid sequence: upload + chat
+├── build/
+│   ├── docker-compose.yml                ← name: phoenix
+│   ├── .env.example                      ← порты и креды БД
+│   └── docker/
+│       ├── php/Dockerfile                ← php:8.4-fpm + amqp + redis + gd
+│       ├── nginx/
+│       │   ├── Dockerfile
+│       │   └── conf.d/default.conf
+│       └── vue/Dockerfile
 ├── symfony/
 │   ├── src/
 │   │   ├── Entity/
@@ -291,6 +324,7 @@ GET /api/schema → объединённые колонки всех актив�
 │   │       └── ChatResource.php          ← POST /api/chat (SSE)
 │   └── migrations/
 └── vue/
+    ├── Dockerfile
     ├── src/
     │   ├── views/
     │   │   ├── DashboardView.vue
@@ -313,30 +347,26 @@ GET /api/schema → объединённые колонки всех актив�
 
 ## .env (шаблон)
 
+Актуальные шаблоны — в `env.md`. Хосты используют container_name контейнеров.
+
 ```env
-# OpenAI
+# symfony/.env
+DATABASE_URL=postgresql://app:secret@phoenix-postgres:5432/phoenix?serverVersion=16&charset=utf8
+MESSENGER_TRANSPORT_DSN=amqp://guest:guest@phoenix-rabbitmq:5672/%2f/messages
+REDIS_URL=redis://phoenix-redis:6379
+DEFAULT_URI=http://localhost:8090
+
 OPENAI_API_KEY=sk-...
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 OPENAI_CHAT_MODEL=gpt-4o-mini
 OPENAI_BASE_URL=https://api.openai.com/v1
 
-# Яндекс S3
 S3_ENDPOINT=https://storage.yandexcloud.net
 S3_KEY=your-access-key-id
 S3_SECRET=your-secret-access-key
-S3_BUCKET=mediaplans
+S3_BUCKET=phoenix
 S3_REGION=ru-central1
 
-# БД
-DATABASE_URL=postgresql://app:secret@postgres:5432/mediaplan
-
-# RabbitMQ
-RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672
-
-# Redis
-REDIS_URL=redis://redis:6379
-
-# CORS
 CORS_ALLOW_ORIGIN=http://localhost:5173
 ```
 
@@ -347,53 +377,26 @@ CORS_ALLOW_ORIGIN=http://localhost:5173
 
 ## Этапы реализации
 
-### Этап 1 — Инфраструктура (~1 день)
+### Этап 1 — Инфраструктура ✅
+
+**Начат:** 2026-04-03  
+**Завершён:** 2026-04-04
 
 **Результат:** `docker compose up` — все контейнеры поднимаются, сервисы видят друг друга
 
-- [ ] `docker-compose.yml`
-- [ ] Symfony skeleton + API Platform + Doctrine + Messenger + AMQP transport
-- [ ] Vue skeleton — vue-router, pinia, axios, proxy на Symfony
-- [ ] `.env` с переменными окружения
+- [x] `build/docker-compose.yml` — nginx + php-fpm + worker + postgres + rabbitmq + redis + vue
+- [x] Symfony 8 skeleton + API Platform + Doctrine + Messenger + AMQP transport
+- [x] Vue skeleton — vue-router, pinia, axios, proxy на nginx
+- [x] `build/.env.example` + `env.md` с шаблонами переменных
 
-```yaml
-services:
-  vue:
-    build: ./vue
-    ports: ["5173:5173"]
-
-  symfony:
-    build: ./symfony
-    command: php-fpm
-    ports: ["8090:8090"]
-    depends_on: [postgres, rabbitmq, redis]
-
-  worker:
-    build: ./symfony
-    command: php bin/console messenger:consume async --time-limit=3600
-    restart: always
-    depends_on: [postgres, rabbitmq, redis]
-
-  postgres:
-    image: pgvector/pgvector:pg16
-    environment:
-      POSTGRES_DB: mediaplan
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: secret
-
-  rabbitmq:
-    image: rabbitmq:3.13-management
-    ports:
-      - "5672:5672"
-      - "15672:15672"   # веб-интерфейс → http://localhost:15672
-    environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
-
-  redis:
-    image: redis:7-alpine
-    ports: ["6379:6379"]
+**Запуск:**
+```bash
+cd build
+cp .env.example .env
+docker compose up -d --build
 ```
+
+Контейнеры: `phoenix-nginx` (8090), `phoenix-vue` (5173), `phoenix-php-fpm`, `phoenix-worker`, `phoenix-postgres` (5434), `phoenix-rabbitmq` (5673/15673), `phoenix-redis` (6380).
 
 ---
 
@@ -480,10 +483,11 @@ return new StreamedResponse(function() use ($context, $question) {
 
 **Результат:** полноценный UI — обзор, таблица с фильтрами, чат. MVP готов
 
-- [ ] `GET /api/rows` — cursor-based пагинация, фильтры team/status, сортировка
-- [ ] Vue: `DataTable.vue` — колонки из `/api/schema`, пресеты, горизонтальный скролл
-- [ ] Vue: `DashboardView.vue` — KPI из Redis кэша, бар-чарт (Chart.js)
-- [ ] `PATCH /api/files/{id}` — архивирование → инвалидация Redis кэшей
+- [ ] GraphQL: запросы для `MediaRow` с фильтрами team/status/period и cursor-пагинацией
+- [ ] GraphQL: агрегаты для дашборда (KPI по командам)
+- [ ] Vue: `DataTable.vue` — колонки из GraphQL, динамические фильтры, горизонтальный скролл
+- [ ] Vue: `DashboardView.vue` — KPI из GraphQL + Redis кэш, бар-чарт (Chart.js)
+- [ ] `PATCH /api/files/{id}` (REST) — архивирование → инвалидация Redis кэшей
 
 ---
 
@@ -496,3 +500,4 @@ return new StreamedResponse(function() use ($context, $question) {
 | Версионирование файлов | история изменений медиапланов |
 | Kafka | замена RabbitMQ при высоких нагрузках |
 | Экспорт ответов | скачать аналитику в PDF/Excel |
+| GraphQL subscriptions | real-time обновления дашборда |

@@ -1,0 +1,271 @@
+openapi: 3.1.0
+info:
+  title: Phoenix Mediaplan RAG API
+  version: 1.0.0
+  description: |
+    REST API для загрузки медиапланов и RAG-чата.
+    Таблицы и дашборд используют GraphQL (/api/graphql).
+    OpenAPI spec автоматически генерируется API Platform на /api/docs.json.
+
+servers:
+  - url: http://localhost:8090
+    description: Local (Docker)
+
+tags:
+  - name: files
+    description: Загрузка и управление файлами медиапланов
+  - name: chat
+    description: RAG-чат с SSE стримингом
+  - name: schema
+    description: Схема колонок активных файлов
+
+paths:
+  /api/files:
+    post:
+      tags: [files]
+      summary: Загрузить Excel файл
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                team:
+                  type: string
+                  example: Digital
+      responses:
+        '202':
+          description: Файл принят в обработку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileAccepted'
+        '409':
+          description: Файл с таким MD5 уже существует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Невалидный файл
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    get:
+      tags: [files]
+      summary: Список файлов
+      parameters:
+        - name: team
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/FileStatus'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FileItem'
+
+  /api/files/{id}/status:
+    get:
+      tags: [files]
+      summary: Статус обработки файла (из Redis, ~1ms)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  status:
+                    $ref: '#/components/schemas/FileStatus'
+        '404':
+          description: Файл не найден
+
+  /api/files/{id}:
+    patch:
+      tags: [files]
+      summary: Архивировать файл
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [archived]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileItem'
+        '404':
+          description: Файл не найден
+
+  /api/schema:
+    get:
+      tags: [schema]
+      summary: Объединённые колонки всех активных файлов по командам (из Redis)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+              example:
+                Digital: [channel, campaign, budget, cpm, ctr]
+                Offline: [media_type, carrier, city, grp, reach]
+
+  /api/chat:
+    post:
+      tags: [chat]
+      summary: RAG-чат с SSE стримингом
+      description: |
+        Возвращает `text/event-stream`. Чанки: `data: {"text": "..."}`.
+        Последнее событие: `data: [DONE]` — после него парсить полный JSON из накопленного текста.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                data: {"text": "За последние три месяца"}
+                data: {"text": " лучший CPM показал TikTok — 43 ₽"}
+                data: [DONE]
+        '422':
+          description: Невалидный запрос
+
+components:
+  schemas:
+    FileStatus:
+      type: string
+      enum: [pending, parsed, indexing, ready, archived, error]
+
+    FileAccepted:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 42
+        status:
+          $ref: '#/components/schemas/FileStatus'
+
+    FileItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          example: team1_digital.xlsx
+        team:
+          type: string
+          example: Digital
+        status:
+          $ref: '#/components/schemas/FileStatus'
+        rows_count:
+          type: integer
+          example: 1200
+        columns:
+          type: array
+          items:
+            type: string
+          example: [channel, campaign, budget, impressions, cpm, ctr]
+        uploaded_at:
+          type: string
+          format: date-time
+
+    ChatRequest:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+          example: Какой канал показал лучший CPM за последний квартал?
+        filters:
+          type: object
+          properties:
+            team:
+              type: string
+              example: Digital
+            period:
+              type: string
+              example: 2024-Q1
+
+    ChatFinalResponse:
+      description: JSON, накопленный из SSE chunks после [DONE]
+      type: object
+      properties:
+        answer:
+          type: string
+        metrics:
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+              value:
+                type: string
+              trend:
+                type: string
+                enum: [best, worst, neutral]
+        recommendation:
+          type: string
+        sources:
+          type: array
+          items:
+            type: integer
+          description: row_id из media_rows
+
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
