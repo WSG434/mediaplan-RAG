@@ -1,0 +1,86 @@
+
+# Environment
+.env
+.env.*
+!.env.example
+!.env.dist
+
+# PHP / Symfony
+/var/
+/vendor/
+/config/secrets/prod/prod.decrypt.private.php
+config/secrets/*
+!config/secrets/*/*.php
+!config/secrets/*/*.json
+
+# JWT keys
+config/jwt/*.pem
+config/jwt/*.key
+config/jwt/*.pub
+
+# PHPUnit
+/phpunit.xml
+/.phpunit.cache
+.phpunit.result.cache
+.phpunit/
+
+# PHP CS Fixer
+/.php-cs-fixer.php
+/.php-cs-fixer.cache
+
+# Node.js
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Assets / Build
+/public/bundles/
+/public/build/
+/public/hot
+/assets/vendor/
+
+# Storage
+/public/images/*
+!/public/images/default*
+/public/storage
+/storage/*
+!/storage/sessions/
+/storage/sessions/*
+!/storage/sessions/.empty
+/storage/*.key
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+
+# Docker / Build artifacts
+/bene-build/DBDocker
+/bene-build/DBPostgres
+/bene-build/esdata
+/bene-build/rabbitmqData
+/DBPostgres_old
+
+# Database dumps
+full_dump.sql
+
+# Env scripts and backups
+/env.sh
+/envBackups/
+
+# IDE
+/.idea/
+/.vscode/
+/.fleet/
+
+# OS
+.DS_Store
+**/.DS_Store
+
+# Misc
+Homestead.json
+Homestead.yaml
+auth.json
+/**/TmpCommand.php

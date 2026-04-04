@@ -1,0 +1,498 @@
+# Mediaplan RAG — план реализации
+
+## Стек
+
+| Компонент | Технология |
+|---|---|
+| Фронтенд | Vue 3 + Vite + Pinia |
+| Бэкенд | Symfony 7 + API Platform 3 |
+| Async | Symfony Messenger + RabbitMQ |
+| БД | PostgreSQL + pgvector (vector(1536)) |
+| Очередь | RabbitMQ |
+| Кэш | Redis |
+| Хранилище файлов | Яндекс S3 |
+| Эмбеддинги | OpenAI text-embedding-3-small |
+| LLM | OpenAI gpt-4o-mini (SSE streaming) |
+| Деплой | Docker Compose (один файл для MVP) |
+
+---
+
+## Сервисы и взаимодействие
+
+```
+┌──────────────────────────────────────────────────┐
+│                 DOCKER COMPOSE                   │
+│                                                  │
+│  Vue 3          →  Symfony (API)                 │
+│  Symfony        →  PostgreSQL + pgvector         │
+│  Symfony        →  RabbitMQ (publish)            │
+│  Symfony        →  Redis (кэш)                   │
+│  Worker         →  RabbitMQ (consume)            │
+│  Worker         →  PostgreSQL (write)            │
+│  Worker         →  Redis (инвалидация)           │
+│                                                  │
+└──────────────────────────────────────────────────┘
+         │                    │
+         ▼                    ▼
+   Яндекс S3           OpenAI API
+  (файлы Excel)    (embeddings + chat)
+```
+
+**Symfony** — HTTP API, загрузка файлов, RAG-запросы, SSE стриминг  
+**Worker** — тот же Docker-образ что Symfony, другая команда: `messenger:consume`  
+**RabbitMQ** — брокер сообщений, две очереди: `file.uploaded` и `file.embed`  
+**pgvector** — хранит векторы строк `vector(1536)`, поиск через `<=>` (cosine)  
+**Redis** — кэш статусов файлов, RAG-результатов, агрегатов дашборда
+
+---
+
+## Где Redis реально ускоряет
+
+| Что кэшируем | Ключ | TTL | Зачем |
+|---|---|---|---|
+| Статус файла | `file:status:{id}` | до инвалидации | Vue поллит каждые 2с, не гоняем SELECT |
+| RAG результат | `rag:{hash(question+filters)}` | 10 мин | одинаковые вопросы → мгновенно |
+| Агрегаты дашборда | `dashboard:totals` | до нового файла | не считаем SUM по 10к строк |
+| Список колонок | `schema:columns` | до нового файла | не парсим media_files на каждый запрос |
+
+Инвалидация при загрузке нового файла: `DEL dashboard:totals`, `DEL schema:columns`.
+
+---
+
+## Флоу 1 — загрузка файла
+
+```
+1. Vue        →  POST /api/files (multipart)
+2. Symfony    →  MD5 хеш → проверка дубля в БД
+              →  upload в Яндекс S3
+              →  INSERT media_files (status=pending)
+              →  SET Redis file:status:{id} = pending
+              →  publish → RabbitMQ: file.uploaded
+              →  return 202 Accepted {id}
+3. Vue        →  GET /api/files/{id}/status
+                 Symfony → GET Redis file:status:{id} → 1ms
+4. Worker     →  consume file.uploaded
+              →  скачать файл из S3
+              →  PhpSpreadsheet → распарсить строки
+              →  извлечь список колонок → UPDATE media_files.columns
+              →  batch INSERT media_rows (data jsonb)
+              →  UPDATE media_files (status=parsed, rows_count=N)
+              →  SET Redis file:status:{id} = parsed
+              →  DEL Redis schema:columns, dashboard:totals
+              →  publish → RabbitMQ: file.embed
+5. Worker     →  consume file.embed
+              →  берёт строки пачками по 20
+              →  serialize row → text
+              →  POST OpenAI /embeddings → vector[1536]
+              →  INSERT embeddings
+              →  UPDATE media_files status=ready
+              →  SET Redis file:status:{id} = ready
+6. Vue        →  polling вернул status=ready → файл активен
+```
+
+---
+
+## Флоу 2 — вопрос в чате
+
+```
+1. Vue        →  POST /api/chat {question, filters}
+2. Symfony    →  hash(question + filters) → GET Redis rag:{hash}
+              →  если HIT → сразу к шагу 5 со стримингом
+              →  если MISS:
+3. Symfony    →  embed(question) → OpenAI → vector[1536]   (~100ms)
+4. Symfony    →  SELECT TOP-20 FROM embeddings             (~20ms)
+                 ORDER BY vector <=> $q
+                 WHERE status=ready AND team=? AND period=?
+              →  SET Redis rag:{hash} = rows TTL 10min
+5. Symfony    →  serialize 20 jsonb строк → текст
+              →  собрать system prompt
+6. Symfony    →  POST OpenAI /chat/completions (stream=true)
+              →  StreamedResponse → text/event-stream
+7. Vue        →  EventSource читает SSE чанки
+              →  дописывает текст слово за словом
+              →  по [DONE] парсит JSON → рендерит карточки
+```
+
+### Формат SSE
+
+```
+data: {"text": "За"}
+data: {"text": " последние"}
+data: {"text": " три месяца..."}
+data: [DONE]
+```
+
+### Формат финального JSON ответа от LLM
+
+```json
+{
+  "answer": "текст ответа",
+  "metrics": [
+    {"label": "TikTok CPM", "value": "43 ₽", "trend": "best"},
+    {"label": "LinkedIn CPM", "value": "1111 ₽", "trend": "worst"}
+  ],
+  "recommendation": "главная рекомендация",
+  "sources": [42, 87, 103]
+}
+```
+
+---
+
+## Схема БД
+
+```sql
+CREATE EXTENSION vector;
+
+-- файлы
+CREATE TABLE media_files (
+    id          BIGSERIAL PRIMARY KEY,
+    name        VARCHAR(255) NOT NULL,
+    s3_key      VARCHAR(500) NOT NULL,
+    md5_hash    VARCHAR(32)  NOT NULL UNIQUE,
+    status      VARCHAR(20)  NOT NULL DEFAULT 'pending',
+    -- pending | parsed | indexing | ready | archived | error
+    team        VARCHAR(100),
+    columns     JSONB,
+    -- ["channel", "budget", "cpm", "ctr", "status"] — список колонок файла
+    -- заполняется при парсинге, отдаётся фронту для построения таблицы
+    uploaded_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    rows_count  INT
+    -- кэш количества строк, чтобы не делать COUNT(*) на каждый запрос
+);
+
+-- строки из excel
+CREATE TABLE media_rows (
+    id         BIGSERIAL PRIMARY KEY,  -- используется как cursor для пагинации
+    file_id    BIGINT NOT NULL REFERENCES media_files(id),
+    data       JSONB  NOT NULL,
+    -- {"channel": "TikTok", "budget": 95000, "cpm": 43, ...}
+    -- структура зависит от файла, колонки в media_files.columns
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX ON media_rows (file_id);
+CREATE INDEX ON media_rows (id);  -- для cursor пагинации
+
+-- векторы
+CREATE TABLE embeddings (
+    id         BIGSERIAL PRIMARY KEY,
+    row_id     BIGINT NOT NULL REFERENCES media_rows(id) ON DELETE CASCADE,
+    vector     vector(1536) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- HNSW индекс для similarity search
+CREATE INDEX ON embeddings USING hnsw (vector vector_cosine_ops);
+```
+
+---
+
+## Пагинация
+
+Используем cursor-based вместо OFFSET — работает одинаково быстро на любой странице.
+
+```sql
+-- OFFSET — тормозит (читает все предыдущие строки)
+SELECT * FROM media_rows LIMIT 50 OFFSET 5000
+
+-- cursor-based — прыгает по индексу сразу
+SELECT * FROM media_rows
+WHERE file_id = $1
+  AND id > $last_cursor
+ORDER BY id
+LIMIT 50
+```
+
+Ответ API:
+
+```json
+{
+  "data": [ ...50 строк... ],
+  "meta": {
+    "next_cursor": 4872,
+    "has_more": true,
+    "total": 10000
+  }
+}
+```
+
+`total` берём из `media_files.rows_count` — не делаем `COUNT(*)` на каждый запрос.
+
+---
+
+## Колонки на фронт
+
+Фронт не знает заранее структуру файла. Схема:
+
+```
+GET /api/files → список файлов, каждый содержит свои columns
+```
+
+```json
+{
+  "id": 1,
+  "name": "team1_digital.xlsx",
+  "team": "Digital",
+  "status": "ready",
+  "rows_count": 30,
+  "columns": ["channel", "campaign", "budget", "impressions", "cpm", "ctr", "status"]
+}
+```
+
+Vue получил файл → знает его колонки → строит заголовки таблицы динамически.  
+Данные строки: `row.data["channel"]`, `row.data["budget"]` и т.д.
+
+Для общей таблицы по всем файлам — отдельный endpoint:
+
+```
+GET /api/schema → объединённые колонки всех активных файлов по командам
+```
+
+```json
+{
+  "Digital":  ["channel", "campaign", "budget", "cpm", "ctr"],
+  "Offline":  ["media_type", "carrier", "city", "grp", "reach"],
+  "Brand":    ["platform", "blogger", "er", "likes", "reposts"]
+}
+```
+
+Результат кэшируется в Redis `schema:columns`, инвалидируется при загрузке нового файла.
+
+---
+
+## Структура проекта
+
+```
+/
+├── docker-compose.yml
+├── .env
+├── symfony/
+│   ├── src/
+│   │   ├── Entity/
+│   │   │   ├── MediaFile.php
+│   │   │   ├── MediaRow.php
+│   │   │   └── Embedding.php
+│   │   ├── Message/
+│   │   │   ├── FileUploadedMessage.php
+│   │   │   └── EmbedFileMessage.php
+│   │   ├── MessageHandler/
+│   │   │   ├── FileUploadedHandler.php   ← парсинг Excel
+│   │   │   └── EmbedFileHandler.php      ← создание векторов
+│   │   ├── Service/
+│   │   │   ├── ExcelParser.php           ← PhpSpreadsheet → jsonb + columns
+│   │   │   ├── EmbeddingClient.php       ← OpenAI embeddings
+│   │   │   ├── RagService.php            ← similarity search + Redis кэш
+│   │   │   ├── ContextBuilder.php        ← jsonb → text prompt
+│   │   │   └── CacheService.php          ← Redis операции
+│   │   └── ApiResource/
+│   │       ├── FileResource.php          ← POST/GET /api/files
+│   │       ├── SchemaResource.php        ← GET /api/schema
+│   │       ├── RowResource.php           ← GET /api/rows (cursor pagination)
+│   │       └── ChatResource.php          ← POST /api/chat (SSE)
+│   └── migrations/
+└── vue/
+    ├── src/
+    │   ├── views/
+    │   │   ├── DashboardView.vue
+    │   │   ├── TableView.vue
+    │   │   └── ChatView.vue
+    │   ├── components/
+    │   │   ├── FileUpload.vue
+    │   │   ├── DataTable.vue             ← динамические колонки из /api/schema
+    │   │   └── ChatWindow.vue
+    │   ├── stores/
+    │   │   ├── files.ts
+    │   │   ├── schema.ts                 ← колонки файлов
+    │   │   └── chat.ts
+    │   └── api/
+    │       └── client.ts
+    └── vite.config.ts
+```
+
+---
+
+## .env (шаблон)
+
+```env
+# OpenAI
+OPENAI_API_KEY=sk-...
+OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+OPENAI_CHAT_MODEL=gpt-4o-mini
+OPENAI_BASE_URL=https://api.openai.com/v1
+
+# Яндекс S3
+S3_ENDPOINT=https://storage.yandexcloud.net
+S3_KEY=your-access-key-id
+S3_SECRET=your-secret-access-key
+S3_BUCKET=mediaplans
+S3_REGION=ru-central1
+
+# БД
+DATABASE_URL=postgresql://app:secret@postgres:5432/mediaplan
+
+# RabbitMQ
+RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672
+
+# Redis
+REDIS_URL=redis://redis:6379
+
+# CORS
+CORS_ALLOW_ORIGIN=http://localhost:5173
+```
+
+> Переход на локальную LLM в будущем — только поменять `OPENAI_BASE_URL`,
+> `OPENAI_CHAT_MODEL`, `OPENAI_EMBEDDING_MODEL`. Код не трогать.
+
+---
+
+## Этапы реализации
+
+### Этап 1 — Инфраструктура (~1 день)
+
+**Результат:** `docker compose up` — все контейнеры поднимаются, сервисы видят друг друга
+
+- [ ] `docker-compose.yml`
+- [ ] Symfony skeleton + API Platform + Doctrine + Messenger + AMQP transport
+- [ ] Vue skeleton — vue-router, pinia, axios, proxy на Symfony
+- [ ] `.env` с переменными окружения
+
+```yaml
+services:
+  vue:
+    build: ./vue
+    ports: ["5173:5173"]
+
+  symfony:
+    build: ./symfony
+    command: php-fpm
+    ports: ["8090:8090"]
+    depends_on: [postgres, rabbitmq, redis]
+
+  worker:
+    build: ./symfony
+    command: php bin/console messenger:consume async --time-limit=3600
+    restart: always
+    depends_on: [postgres, rabbitmq, redis]
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: mediaplan
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: secret
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"   # веб-интерфейс → http://localhost:15672
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+```
+
+---
+
+### Этап 2 — Схема БД (~0.5 дня)
+
+**Результат:** таблицы созданы, pgvector активен, миграции воспроизводимы
+
+- [ ] Entity `MediaFile` — id, name, s3Key, md5Hash, status, team, columns (jsonb), uploadedAt, rowsCount
+- [ ] Entity `MediaRow` — id, file, data (jsonb), createdAt
+- [ ] Entity `Embedding` — id, row, vector(1536)
+- [ ] Миграция: `CREATE EXTENSION vector` + индексы + `CREATE INDEX USING hnsw`
+
+---
+
+### Этап 3 — Загрузка файлов (~1.5 дня)
+
+**Результат:** Excel загружается → S3 → колонки и строки в БД → дубли отклоняются → статус в Redis
+
+- [ ] Flysystem + конфиг Яндекс S3
+- [ ] `POST /api/files` — MD5 проверка, upload в S3, SET Redis статус, publish RabbitMQ
+- [ ] `ExcelParser` — PhpSpreadsheet → jsonb строки + извлечение списка колонок
+- [ ] `FileUploadedHandler` — парсинг, сохранение columns в media_files, инвалидация Redis
+- [ ] `GET /api/files` и `GET /api/files/{id}/status` (читает из Redis)
+- [ ] `GET /api/schema` — колонки всех активных файлов, кэш в Redis
+- [ ] Vue: `FileUpload.vue` — drag & drop, polling статуса, список файлов
+
+---
+
+### Этап 4 — Эмбеддинги и векторный поиск (~1 день)
+
+**Результат:** строки проиндексированы, similarity search возвращает релевантные результаты
+
+- [ ] `EmbeddingClient` — OpenAI `/embeddings`, батчи по 20, retry on rate limit
+- [ ] `EmbedFileHandler` — consume `file.embed`, строки → текст → вектор → pgvector
+- [ ] `RagService` — embed вопроса → проверка Redis кэша → SELECT TOP-20 → SET кэш
+
+```sql
+SELECT r.data, 1 - (e.vector <=> $1::vector) AS score
+FROM embeddings e
+JOIN media_rows r  ON r.id = e.row_id
+JOIN media_files f ON f.id = r.file_id
+WHERE f.status = 'ready'
+  AND ($2::text IS NULL OR f.team = $2)
+ORDER BY e.vector <=> $1::vector
+LIMIT 20
+```
+
+---
+
+### Этап 5 — RAG чат с SSE стримингом (~1.5 дня)
+
+**Результат:** пишешь вопрос → получаешь стримящийся ответ на основе данных медиапланов
+
+- [ ] `ContextBuilder` — 20 jsonb строк → читаемый текст + system prompt
+- [ ] `POST /api/chat` — Redis кэш → embed → RagService → OpenAI stream → SSE
+- [ ] Vue: `ChatWindow.vue` — EventSource, стриминг текста, история в Pinia
+- [ ] Парсинг JSON из ответа LLM → рендеринг карточек metrics/recommendation
+
+```php
+return new StreamedResponse(function() use ($context, $question) {
+    $stream = $this->openai->chat()->createStreamed([
+        'model'    => $_ENV['OPENAI_CHAT_MODEL'],
+        'messages' => [
+            ['role' => 'system', 'content' => $context],
+            ['role' => 'user',   'content' => $question],
+        ],
+    ]);
+    foreach ($stream as $chunk) {
+        $text = $chunk->choices[0]->delta->content ?? '';
+        echo "data: " . json_encode(['text' => $text]) . "\n\n";
+        ob_flush(); flush();
+    }
+    echo "data: [DONE]\n\n";
+}, 200, [
+    'Content-Type'      => 'text/event-stream',
+    'X-Accel-Buffering' => 'no',
+    'Cache-Control'     => 'no-cache',
+]);
+```
+
+---
+
+### Этап 6 — Таблица и дашборд (~1 день)
+
+**Результат:** полноценный UI — обзор, таблица с фильтрами, чат. MVP готов
+
+- [ ] `GET /api/rows` — cursor-based пагинация, фильтры team/status, сортировка
+- [ ] Vue: `DataTable.vue` — колонки из `/api/schema`, пресеты, горизонтальный скролл
+- [ ] Vue: `DashboardView.vue` — KPI из Redis кэша, бар-чарт (Chart.js)
+- [ ] `PATCH /api/files/{id}` — архивирование → инвалидация Redis кэшей
+
+---
+
+## После MVP
+
+| Задача | Зачем |
+|---|---|
+| Авторизация (JWT) | роли, команды, права на файлы |
+| Локальная LLM (Ollama) | данные не покидают сервер |
+| Версионирование файлов | история изменений медиапланов |
+| Kafka | замена RabbitMQ при высоких нагрузках |
+| Экспорт ответов | скачать аналитику в PDF/Excel |

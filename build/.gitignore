@@ -1,0 +1,38 @@
+
+# Environment
+.env
+.env.*
+!.env.example
+!.env.dist
+
+# Docker data volumes
+backend-legacy-2025/data/DBDocker/*
+backend-legacy-2025/data/DBPostgres/*
+backend-legacy-2025/data/esdata/*
+backend-legacy-2025/data/rabbitmqData/*
+!backend-legacy-2025/data/**/.gitkeep
+backend-main/data/DBPostgres/*
+!backend-main/data/**/.gitkeep
+keycloak/data/*
+!keycloak/data/**/.gitkeep
+
+# Env backups
+backend-legacy-2025/envBackups/
+backend-main/envBackups/
+frontend/envBackups/
+/envBackups/
+/env.sh
+
+# Vaultwarden data
+/data/
+
+# Backup compose files
+docker-compose.*.bak
+docker-compose.*.backup
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

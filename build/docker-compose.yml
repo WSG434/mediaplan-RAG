@@ -1,0 +1,117 @@
+name: phoenix
+
+services:
+  nginx:
+    build:
+      context: ./docker/nginx
+      dockerfile: Dockerfile
+    container_name: phoenix-nginx
+    volumes:
+      - ../symfony:/var/www
+    ports:
+      - "${NGINX_PORT}:80"
+    depends_on:
+      php-fpm:
+        condition: service_started
+    networks:
+      - phoenix-net
+
+  php-fpm:
+    build:
+      context: ./docker/php
+      dockerfile: Dockerfile
+    container_name: phoenix-php-fpm
+    working_dir: /var/www
+    volumes:
+      - ../symfony:/var/www
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - phoenix-net
+
+  worker:
+    build:
+      context: ./docker/php
+      dockerfile: Dockerfile
+    container_name: phoenix-worker
+    command: php bin/console messenger:consume async --time-limit=3600 -vv
+    working_dir: /var/www
+    volumes:
+      - ../symfony:/var/www
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - phoenix-net
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: phoenix-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - phoenix-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: phoenix-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - ./data/rabbitmq:/var/lib/rabbitmq
+    ports:
+      - "${RABBITMQ_PORT}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    networks:
+      - phoenix-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: phoenix-redis
+    volumes:
+      - ./data/redis:/data
+    ports:
+      - "${REDIS_PORT}:6379"
+    networks:
+      - phoenix-net
+
+  vue:
+    build:
+      context: ../vue
+      dockerfile: Dockerfile
+    container_name: phoenix-vue
+    volumes:
+      - ../vue:/app
+      - /app/node_modules
+    ports:
+      - "${VUE_PORT}:5173"
+    networks:
+      - phoenix-net
+
+networks:
+  phoenix-net:
+    driver: bridge
