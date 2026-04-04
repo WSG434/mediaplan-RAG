@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Entity;
 
+use App\Repository\MediaRowRepository;
 use Carbon\CarbonImmutable;
 use Doctrine\ORM\Mapping as ORM;
 use Pgvector\Vector;
 
-#[ORM\Entity]
+#[ORM\Entity(repositoryClass: MediaRowRepository::class)]
 #[ORM\Table(name: 'media_rows')]
 #[ORM\Index(name: 'idx_media_rows_file_id', columns: ['file_id'])]
 final class MediaRow

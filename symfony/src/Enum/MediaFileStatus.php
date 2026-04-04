@@ -11,4 +11,9 @@ enum MediaFileStatus: string
     case ACTIVE     = 'active';
     case ARCHIVED   = 'archived';
     case FAILED     = 'failed';
+
+    public function isRetryable(): bool
+    {
+        return $this === self::FAILED;
+    }
 }

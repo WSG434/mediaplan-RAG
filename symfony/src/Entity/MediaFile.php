@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace App\Entity;
 
 use App\Enum\MediaFileStatus;
+use App\Repository\MediaFileRepository;
 use Carbon\CarbonImmutable;
 use Doctrine\ORM\Mapping as ORM;
 
-#[ORM\Entity]
+#[ORM\Entity(repositoryClass: MediaFileRepository::class)]
 #[ORM\Table(name: 'media_files')]
 #[ORM\UniqueConstraint(name: 'uq_media_files_md5_hash', columns: ['md5_hash'])]
 final class MediaFile
@@ -40,6 +41,7 @@ final class MediaFile
     #[ORM\Column(name: 'uploaded_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $uploadedAt;
 
+
     #[ORM\Column(name: 'rows_count', type: 'integer', nullable: true)]
     private ?int $rowsCount = null;
 
@@ -63,6 +65,14 @@ final class MediaFile
         $this->md5Hash = $md5Hash;
         $this->team = $team;
         $this->uploadedAt = CarbonImmutable::now();
+    }
+
+    public function markAsQueued(): void
+    {
+        $this->status = MediaFileStatus::QUEUED;
+        $this->rowsCount = null;
+        $this->successRowsCount = null;
+        $this->failedRowsCount = null;
     }
 
     public function markAsProcessing(): void
@@ -160,4 +170,6 @@ final class MediaFile
     {
         return $this->isReviewNeeded;
     }
+
+
 }

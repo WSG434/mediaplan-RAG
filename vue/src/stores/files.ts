@@ -12,6 +12,14 @@ export interface MediaFile {
   uploaded_at: string
 }
 
+export interface MediaFileDetail extends MediaFile {
+  success_rows_count: number | null
+  failed_rows_count: number | null
+  rows: Record<string, unknown>[]
+  page: number
+  limit: number
+}
+
 export const useFilesStore = defineStore('files', () => {
   const files = ref<MediaFile[]>([])
   const loading = ref(false)
@@ -31,5 +39,28 @@ export const useFilesStore = defineStore('files', () => {
     return data.status
   }
 
-  return { files, loading, fetchFiles, getStatus }
+  async function retry(id: number): Promise<void> {
+    const file = files.value.find(f => f.id === id)
+    if (file) file.status = 'queued'
+    await api.post(`/files/${id}/retry`)
+    await fetchFiles()
+  }
+
+  async function remove(id: number): Promise<void> {
+    files.value = files.value.filter(f => f.id !== id)
+    await api.delete(`/files/${id}`)
+  }
+
+  async function fetchDetail(id: number, page = 1): Promise<MediaFileDetail> {
+    const { data } = await api.get<MediaFileDetail>(`/files/${id}`, { params: { page, limit: 50 } })
+    return data
+  }
+
+  async function archive(id: number): Promise<void> {
+    const file = files.value.find(f => f.id === id)
+    if (file) file.status = 'archived'
+    await api.post(`/files/${id}/archive`)
+  }
+
+  return { files, loading, fetchFiles, getStatus, fetchDetail, retry, remove, archive }
 })

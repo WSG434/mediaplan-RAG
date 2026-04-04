@@ -507,6 +507,23 @@ return new StreamedResponse(function() use ($context, $question) {
 
 **Результат:** полноценный UI — обзор, таблица с фильтрами, чат. MVP готов
 
+#### Подготовка (перед стартом этапа)
+
+```bash
+docker exec phoenix-php-fpm composer require symfony/twig-bundle symfony/asset
+```
+
+В `config/packages/api_platform.yaml` включить:
+```yaml
+enable_swagger_ui: true
+docs_formats:
+    jsonopenapi: ['application/vnd.openapi+json']
+    json: ['application/json']
+    html: ['text/html']
+```
+
+#### Задачи
+
 - [ ] GraphQL: запросы для `MediaRow` с фильтрами team/status/period и cursor-пагинацией
 - [ ] GraphQL: агрегаты для дашборда (KPI по командам)
 - [ ] Vue: `DataTable.vue` — колонки из GraphQL, динамические фильтры, горизонтальный скролл

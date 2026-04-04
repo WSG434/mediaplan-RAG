@@ -39,8 +39,10 @@ services:
       context: ./docker/php
       dockerfile: Dockerfile
     container_name: phoenix-worker
-    command: php bin/console messenger:consume async --time-limit=3600 -vv
+    command: php bin/console messenger:consume file_uploaded file_embed --time-limit=3600 -vv
     working_dir: /var/www
+    environment:
+      APP_DEBUG: 'false'
     volumes:
       - ../symfony:/var/www
     depends_on:
