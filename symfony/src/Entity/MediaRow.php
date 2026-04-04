@@ -6,6 +6,7 @@ namespace App\Entity;
 
 use Carbon\CarbonImmutable;
 use Doctrine\ORM\Mapping as ORM;
+use Pgvector\Vector;
 
 #[ORM\Entity]
 #[ORM\Table(name: 'media_rows')]
@@ -25,9 +26,8 @@ final class MediaRow
     #[ORM\Column(name: 'data', type: 'json')]
     private array $data = [];
 
-    /** @var float[]|null */
     #[ORM\Column(name: 'vector', type: 'vector', length: 1536, nullable: true)]
-    private ?array $vector = null;
+    private ?Vector $vector = null;
 
     #[ORM\Column(name: 'created_at', type: 'datetimetz_immutable')]
     private \DateTimeImmutable $createdAt;
@@ -40,10 +40,10 @@ final class MediaRow
         $this->createdAt = CarbonImmutable::now();
     }
 
-    /** @param float[] $vector */
-    public function setVector(array $vector): void
+    /** @param float[] $floats */
+    public function setVector(array $floats): void
     {
-        $this->vector = $vector;
+        $this->vector = new Vector($floats);
     }
 
     public function getId(): ?int
@@ -62,8 +62,7 @@ final class MediaRow
         return $this->data;
     }
 
-    /** @return float[]|null */
-    public function getVector(): ?array
+    public function getVector(): ?Vector
     {
         return $this->vector;
     }

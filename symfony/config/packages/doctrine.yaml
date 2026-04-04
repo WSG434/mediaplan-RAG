@@ -3,6 +3,8 @@ doctrine:
         url: '%env(resolve:DATABASE_URL)%'
         types:
             vector: Pgvector\Doctrine\VectorType
+        mapping_types:
+            vector: vector
         profiling_collect_backtrace: '%kernel.debug%'
     orm:
         validate_xml_mapping: true
