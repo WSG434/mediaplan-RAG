@@ -8,7 +8,7 @@
 | Бэкенд | Symfony 8 + API Platform 4 |
 | API | REST (OpenAPI 3.x auto) + GraphQL (для дашборда/таблиц) |
 | Async | Symfony Messenger + RabbitMQ |
-| БД | PostgreSQL + pgvector (vector(1536)) |
+| БД | PostgreSQL 18 + pgvector (vector(1536)) |
 | Очередь | RabbitMQ |
 | Кэш | Redis |
 | Хранилище файлов | Яндекс S3 |
@@ -98,7 +98,7 @@ GraphQL включается через `api_platform.graphql.enabled: true`.
               →  берёт строки пачками по 20
               →  serialize row → text
               →  POST OpenAI /embeddings → vector[1536]
-              →  INSERT embeddings
+              →  UPDATE media_rows SET vector = $vector
               →  UPDATE media_files status=ready
               →  SET Redis file:status:{id} = ready
 6. Vue        →  polling вернул status=ready → файл активен
@@ -114,9 +114,9 @@ GraphQL включается через `api_platform.graphql.enabled: true`.
               →  если HIT → сразу к шагу 5 со стримингом
               →  если MISS:
 3. Symfony    →  embed(question) → OpenAI → vector[1536]   (~100ms)
-4. Symfony    →  SELECT TOP-20 FROM embeddings             (~20ms)
+4. Symfony    →  SELECT TOP-20 FROM media_rows              (~20ms)
                  ORDER BY vector <=> $q
-                 WHERE status=ready AND team=? AND period=?
+                 WHERE vector IS NOT NULL AND status=ready AND team=? AND period=?
               →  SET Redis rag:{hash} = rows TTL 10min
 5. Symfony    →  serialize 20 jsonb строк → текст
               →  собрать system prompt
@@ -154,49 +154,35 @@ data: [DONE]
 
 ## Схема БД
 
+Актуальная схема — в [docs/db/erd.md](docs/db/erd.md).
+
 ```sql
 CREATE EXTENSION vector;
 
--- файлы
 CREATE TABLE media_files (
     id          BIGSERIAL PRIMARY KEY,
-    name        VARCHAR(255) NOT NULL,
-    s3_key      VARCHAR(500) NOT NULL,
+    name        TEXT         NOT NULL,
+    s3_key      TEXT         NOT NULL,
     md5_hash    VARCHAR(32)  NOT NULL UNIQUE,
-    status      VARCHAR(20)  NOT NULL DEFAULT 'pending',
-    -- pending | parsed | indexing | ready | archived | error
-    team        VARCHAR(100),
-    columns     JSONB,
-    -- ["channel", "budget", "cpm", "ctr", "status"] — список колонок файла
-    -- заполняется при парсинге, отдаётся фронту для построения таблицы
-    uploaded_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    rows_count  INT
-    -- кэш количества строк, чтобы не делать COUNT(*) на каждый запрос
+    status      VARCHAR(20)  NOT NULL DEFAULT 'queued',
+    team        TEXT,
+    columns            JSONB,
+    uploaded_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    rows_count         INT,
+    success_rows_count INT,
+    failed_rows_count  INT
 );
 
--- строки из excel
 CREATE TABLE media_rows (
-    id         BIGSERIAL PRIMARY KEY,  -- используется как cursor для пагинации
-    file_id    BIGINT NOT NULL REFERENCES media_files(id),
-    data       JSONB  NOT NULL,
-    -- {"channel": "TikTok", "budget": 95000, "cpm": 43, ...}
-    -- структура зависит от файла, колонки в media_files.columns
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX ON media_rows (file_id);
-CREATE INDEX ON media_rows (id);  -- для cursor пагинации
-
--- векторы
-CREATE TABLE embeddings (
     id         BIGSERIAL PRIMARY KEY,
-    row_id     BIGINT NOT NULL REFERENCES media_rows(id) ON DELETE CASCADE,
-    vector     vector(1536) NOT NULL,
+    file_id    BIGINT NOT NULL REFERENCES media_files(id) ON DELETE CASCADE,
+    data       JSONB  NOT NULL,
+    vector     vector(1536),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- HNSW индекс для similarity search
-CREATE INDEX ON embeddings USING hnsw (vector vector_cosine_ops);
+CREATE INDEX idx_media_rows_file_id ON media_rows (file_id);
+CREATE INDEX idx_media_rows_vector ON media_rows USING hnsw (vector vector_cosine_ops) WHERE vector IS NOT NULL;
 ```
 
 ---
@@ -303,8 +289,7 @@ GET /api/schema → объединённые колонки всех актив�
 │   ├── src/
 │   │   ├── Entity/
 │   │   │   ├── MediaFile.php
-│   │   │   ├── MediaRow.php
-│   │   │   └── Embedding.php
+│   │   │   └── MediaRow.php
 │   │   ├── Message/
 │   │   │   ├── FileUploadedMessage.php
 │   │   │   └── EmbedFileMessage.php
@@ -320,7 +305,6 @@ GET /api/schema → объединённые колонки всех актив�
 │   │   └── ApiResource/
 │   │       ├── FileResource.php          ← POST/GET /api/files
 │   │       ├── SchemaResource.php        ← GET /api/schema
-│   │       ├── RowResource.php           ← GET /api/rows (cursor pagination)
 │   │       └── ChatResource.php          ← POST /api/chat (SSE)
 │   └── migrations/
 └── vue/
@@ -351,7 +335,7 @@ GET /api/schema → объединённые колонки всех актив�
 
 ```env
 # symfony/.env
-DATABASE_URL=postgresql://app:secret@phoenix-postgres:5432/phoenix?serverVersion=16&charset=utf8
+DATABASE_URL=postgresql://app:secret@phoenix-postgres:5432/phoenix?serverVersion=18&charset=utf8
 MESSENGER_TRANSPORT_DSN=amqp://guest:guest@phoenix-rabbitmq:5672/%2f/messages
 REDIS_URL=redis://phoenix-redis:6379
 DEFAULT_URI=http://localhost:8090
@@ -400,14 +384,17 @@ docker compose up -d --build
 
 ---
 
-### Этап 2 — Схема БД (~0.5 дня)
+### Этап 2 — Схема БД ✅
+
+**Завершён:** 2026-04-04
 
 **Результат:** таблицы созданы, pgvector активен, миграции воспроизводимы
 
-- [ ] Entity `MediaFile` — id, name, s3Key, md5Hash, status, team, columns (jsonb), uploadedAt, rowsCount
-- [ ] Entity `MediaRow` — id, file, data (jsonb), createdAt
-- [ ] Entity `Embedding` — id, row, vector(1536)
-- [ ] Миграция: `CREATE EXTENSION vector` + индексы + `CREATE INDEX USING hnsw`
+- [x] Entity `MediaFile` — богатая модель, статусы через enum, CarbonImmutable, приватные свойства
+- [x] Entity `MediaRow` — vector nullable, PHPDoc на массивы
+- [x] Enum `MediaFileStatus` — QUEUED, PROCESSING, ACTIVE, ARCHIVED, FAILED
+- [x] Миграция: `CREATE EXTENSION vector` + HNSW partial index + FK с именем
+- [x] PostgreSQL 18 + pgvector, volume mount обновлён под pg18+
 
 ---
 
@@ -434,13 +421,13 @@ docker compose up -d --build
 - [ ] `RagService` — embed вопроса → проверка Redis кэша → SELECT TOP-20 → SET кэш
 
 ```sql
-SELECT r.data, 1 - (e.vector <=> $1::vector) AS score
-FROM embeddings e
-JOIN media_rows r  ON r.id = e.row_id
+SELECT r.data, 1 - (r.vector <=> $1::vector) AS score
+FROM media_rows r
 JOIN media_files f ON f.id = r.file_id
-WHERE f.status = 'ready'
+WHERE r.vector IS NOT NULL
+  AND f.status = 'ready'
   AND ($2::text IS NULL OR f.team = $2)
-ORDER BY e.vector <=> $1::vector
+ORDER BY r.vector <=> $1::vector
 LIMIT 20
 ```
 

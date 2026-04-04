@@ -1,6 +1,9 @@
 api_platform:
-    title: Hello API Platform
+    title: Phoenix Mediaplan RAG
     version: 1.0.0
+    docs_formats:
+        jsonopenapi: ['application/vnd.openapi+json']
+        html: ['text/html']
     defaults:
         stateless: true
         cache_headers:

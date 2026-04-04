@@ -30,7 +30,7 @@ docker compose up -d --build
 | Бэкенд | Symfony 8 + API Platform 4 |
 | API | REST (OpenAPI 3.x) + GraphQL |
 | Async | Symfony Messenger + RabbitMQ |
-| БД | PostgreSQL 16 + pgvector |
+| БД | PostgreSQL 18 + pgvector |
 | Кэш | Redis |
 | Хранилище | Яндекс S3 |
 | LLM / Embeddings | OpenAI gpt-4o-mini / text-embedding-3-small |
@@ -44,7 +44,7 @@ docker compose up -d --build
 - [Инфраструктура — контейнеры и зависимости](docs/infra/architecture.md) — container diagram, порты, очереди, Redis-ключи
 
 ### База данных
-- [ERD — схема таблиц](docs/db/erd.md) — `media_files`, `media_rows`, `embeddings`, индексы
+- [ERD — схема таблиц](docs/db/erd.md) — `media_files`, `media_rows`, индексы
 
 ### API
 - [OpenAPI spec](docs/api/openapi.yaml) — контракт REST эндпоинтов
@@ -52,6 +52,9 @@ docker compose up -d --build
 
 ### Пользовательские сценарии
 - [User flows](docs/flows/user-flows.md) — sequence diagrams: загрузка файла и RAG-чат
+
+### Инструкции по реализации
+- [Manual — пошаговые инструкции](docs/manual.md) — что делать руками, зачем и почему так
 
 ### Настройка окружения
 - [Команды для воспроизведения скелетонов](setup.md)
@@ -64,7 +67,7 @@ docker compose up -d --build
 | Этап | Описание | Статус |
 |---|---|---|
 | 1 | Инфраструктура — Docker, Symfony skeleton, Vue skeleton | ✅ Готово |
-| 2 | Схема БД — Entity, миграции, pgvector | 🔲 |
+| 2 | Схема БД — Entity, миграции, pgvector | ✅ Готово |
 | 3 | Загрузка файлов — S3, парсинг Excel, Redis статус | 🔲 |
 | 4 | Эмбеддинги — OpenAI, pgvector HNSW, similarity search | 🔲 |
 | 5 | RAG чат — SSE стриминг, ContextBuilder, карточки | 🔲 |
