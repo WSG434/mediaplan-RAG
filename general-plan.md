@@ -390,25 +390,62 @@ docker compose up -d --build
 
 **Результат:** таблицы созданы, pgvector активен, миграции воспроизводимы
 
-- [x] Entity `MediaFile` — богатая модель, статусы через enum, CarbonImmutable, приватные свойства
-- [x] Entity `MediaRow` — vector nullable, PHPDoc на массивы
-- [x] Enum `MediaFileStatus` — QUEUED, PROCESSING, ACTIVE, ARCHIVED, FAILED
-- [x] Миграция: `CREATE EXTENSION vector` + HNSW partial index + FK с именем
-- [x] PostgreSQL 18 + pgvector, volume mount обновлён под pg18+
+- [x] Entity `MediaFile` — богатая модель, приватные свойства, геттеры, конструктор с параметрами
+  - Доменные методы: `markAsProcessing()`, `markAsActive(int $success, int $failed)`, `markAsFailed()`, `archive()`, `clearReviewFlag()`
+  - `markAsActive()` сам ставит `FAILED` если `$successRows === 0`
+  - Поля: `rowsCount`, `successRowsCount`, `failedRowsCount`, `isReviewNeeded`
+- [x] Entity `MediaRow` — `Pgvector\Vector` для vector поля, `array<string, mixed>` для data
+- [x] Enum `MediaFileStatus` — `QUEUED | PROCESSING | ACTIVE | ARCHIVED | FAILED` (UPPER_CASE)
+- [x] Миграция `Version20260404123649` — pgvector extension, HNSW partial index, named FK
+- [x] PostgreSQL 18, volume mount `/var/lib/postgresql` (требование pg18+)
+- [x] `mapping_types: vector: vector` в doctrine.yaml — нужно для интроспекции схемы
+- [x] Known drift: `diff` всегда генерирует `DROP INDEX idx_media_rows_vector` + `ALTER vector TYPE vector(1536)` — удалять
+
+**Ключевые соглашения принятые в этапе:**
+- Богатая модель — бизнес-правила в entity, не в сервисах
+- Boolean свойства с префиксом `is*`
+- Enum cases — `UPPER_CASE`
+- Даты: свойство `\DateTimeImmutable`, задаётся `CarbonImmutable::now()`, геттер возвращает `CarbonImmutable::instance()`
+- Все колонки с явными `name:`, `type:` в атрибутах ORM
+- Статусы — строки (не цифры), без CHECK constraint (PHP enum достаточно)
+- `text` вместо `varchar` там где нет бизнес-ограничения длины
 
 ---
 
-### Этап 3 — Загрузка файлов (~1.5 дня)
+### Этап 3 — Загрузка файлов
 
-**Результат:** Excel загружается → S3 → колонки и строки в БД → дубли отклоняются → статус в Redis
+**Результат:** Excel загружается → S3 → строки в БД → дубли отклоняются → статус в Redis
 
-- [ ] Flysystem + конфиг Яндекс S3
-- [ ] `POST /api/files` — MD5 проверка, upload в S3, SET Redis статус, publish RabbitMQ
-- [ ] `ExcelParser` — PhpSpreadsheet → jsonb строки + извлечение списка колонок
-- [ ] `FileUploadedHandler` — парсинг, сохранение columns в media_files, инвалидация Redis
-- [ ] `GET /api/files` и `GET /api/files/{id}/status` (читает из Redis)
-- [ ] `GET /api/schema` — колонки всех активных файлов, кэш в Redis
-- [ ] Vue: `FileUpload.vue` — drag & drop, polling статуса, список файлов
+**Что уже установлено:** `league/flysystem-aws-s3-v3`, `league/flysystem-bundle`, `phpoffice/phpspreadsheet`, `predis/predis`, `symfony/messenger`, `symfony/amqp-messenger`
+
+#### Бэкенд
+
+- [ ] Flysystem — конфиг Яндекс S3 в `config/packages/flysystem.yaml`
+- [ ] `CacheService` — обёртка над Redis (`predis`): `getFileStatus`, `setFileStatus`, `invalidateDashboard`
+- [ ] `POST /api/files` (ApiResource) — multipart, MD5 дедупликация, upload S3, INSERT MediaFile, SET Redis, publish `FileUploadedMessage`
+- [ ] `GET /api/files` — список файлов с колонками
+- [ ] `GET /api/files/{id}/status` — читает из Redis (`file:status:{id}`)
+- [ ] `GET /api/schema` — колонки всех ACTIVE файлов по командам, кэш `schema:columns`
+- [ ] `ExcelParser` — PhpSpreadsheet → `array<string, mixed>[]` строки + `string[]` колонки
+- [ ] `FileUploadedMessage` + `FileUploadedHandler`:
+  - скачать из S3
+  - `ExcelParser` → строки + колонки
+  - batch INSERT `MediaRow` (пачки по 100)
+  - `MediaFile::setColumns()`, `MediaFile::markAsProcessing()` → `markAsActive()`
+  - SET Redis статус, DEL `schema:columns`, `dashboard:totals`
+  - publish `EmbedFileMessage`
+
+#### Фронт
+
+- [ ] Vue: `FileUpload.vue` — drag & drop, polling `/api/files/{id}/status` каждые 2с
+- [ ] Vue: список файлов с колонками и статусом
+
+#### Redis ключи этапа
+
+| Ключ | TTL | Значение |
+|---|---|---|
+| `file:status:{id}` | до инвалидации | строка статуса |
+| `schema:columns` | до нового файла | JSON колонки по командам |
 
 ---
 
@@ -425,7 +462,7 @@ SELECT r.data, 1 - (r.vector <=> $1::vector) AS score
 FROM media_rows r
 JOIN media_files f ON f.id = r.file_id
 WHERE r.vector IS NOT NULL
-  AND f.status = 'ready'
+  AND f.status = 'active'
   AND ($2::text IS NULL OR f.team = $2)
 ORDER BY r.vector <=> $1::vector
 LIMIT 20
