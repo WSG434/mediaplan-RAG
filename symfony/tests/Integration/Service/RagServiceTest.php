@@ -130,7 +130,7 @@ final class RagServiceTest extends KernelTestCase
         self::assertCount(0, $results);
     }
 
-    public function testFiltersTeam(): void
+    public function testFiltersSingleTeam(): void
     {
         $digital = $this->createActiveFile('digital.xlsx', 'Digital');
         $offline = $this->createActiveFile('offline.xlsx', 'Offline');
@@ -138,13 +138,31 @@ final class RagServiceTest extends KernelTestCase
         $this->createRowWithVector($digital, ['channel' => 'TikTok'], 0.1);
         $this->createRowWithVector($offline, ['channel' => 'Billboard'], 0.1);
 
-        $results = $this->makeService($this->mockEmbeddings())->query('channel', 'Digital');
+        $results = $this->makeService($this->mockEmbeddings())->query('channel', ['Digital']);
 
         self::assertCount(1, $results);
         self::assertSame('TikTok', $results[0]['data']['channel']);
     }
 
-    public function testNullTeamReturnsAllActiveFiles(): void
+    public function testFiltersMultipleTeams(): void
+    {
+        $digital = $this->createActiveFile('digital.xlsx', 'Digital');
+        $offline = $this->createActiveFile('offline.xlsx', 'Offline');
+        $brand   = $this->createActiveFile('brand.xlsx', 'Brand');
+
+        $this->createRowWithVector($digital, ['channel' => 'TikTok'], 0.1);
+        $this->createRowWithVector($offline, ['channel' => 'Billboard'], 0.1);
+        $this->createRowWithVector($brand, ['channel' => 'Blog'], 0.1);
+
+        $results = $this->makeService($this->mockEmbeddings())->query('channel', ['Digital', 'Brand']);
+
+        self::assertCount(2, $results);
+        $channels = array_column(array_column($results, 'data'), 'channel');
+        self::assertContains('TikTok', $channels);
+        self::assertContains('Blog', $channels);
+    }
+
+    public function testEmptyTeamsReturnsAllActiveFiles(): void
     {
         $digital = $this->createActiveFile('digital.xlsx', 'Digital');
         $offline = $this->createActiveFile('offline.xlsx', 'Offline');
@@ -152,7 +170,7 @@ final class RagServiceTest extends KernelTestCase
         $this->createRowWithVector($digital, ['channel' => 'TikTok'], 0.1);
         $this->createRowWithVector($offline, ['channel' => 'Billboard'], 0.1);
 
-        $results = $this->makeService($this->mockEmbeddings())->query('channel', null);
+        $results = $this->makeService($this->mockEmbeddings())->query('channel', []);
 
         self::assertCount(2, $results);
     }

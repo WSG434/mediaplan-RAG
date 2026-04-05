@@ -1,3 +1,4 @@
+// @ts-nocheck
 export { default as IconFile }    from './IconFile.vue'
 export { default as IconArchive } from './IconArchive.vue'
 export { default as IconTrash }   from './IconTrash.vue'

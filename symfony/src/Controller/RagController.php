@@ -26,9 +26,14 @@ final class RagController extends AbstractController
             return $this->json(['error' => 'question is required'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $team = isset($body['team']) && $body['team'] !== '' ? (string) $body['team'] : null;
+        $teams = [];
+        if (isset($body['teams']) && is_array($body['teams'])) {
+            $teams = array_values(array_filter(array_map('strval', $body['teams'])));
+        } elseif (isset($body['team']) && $body['team'] !== '') {
+            $teams = [(string) $body['team']];
+        }
 
-        $rows = $this->rag->query($question, $team);
+        $rows = $this->rag->query($question, $teams);
 
         return $this->json(['rows' => $rows]);
     }

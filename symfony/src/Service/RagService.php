@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Service;
 
 use Doctrine\DBAL\Connection;
-use App\Service\EmbeddingClientInterface;
 
 final class RagService
 {
@@ -19,12 +18,19 @@ final class RagService
 
     /**
      * Find the TOP-20 most relevant rows for a question.
+     * $fileIds takes priority over $teams. Empty arrays = no filter (all).
      *
-     * @return array<int, array{data: array<string, mixed>, score: float}>
+     * @param  string[]  $teams
+     * @param  int[]     $fileIds
+     * @return array<int, array{data: array<string, mixed>, score: float, team: string|null}>
      */
-    public function query(string $question, ?string $team = null): array
+    public function query(string $question, array $teams = [], array $fileIds = []): array
     {
-        $cacheKey = 'rag:' . md5($question . '|' . ($team ?? ''));
+        $teamsSorted = $teams;
+        sort($teamsSorted);
+        $fileIdsSorted = $fileIds;
+        sort($fileIdsSorted);
+        $cacheKey = 'rag:' . md5($question . '|' . implode(',', $teamsSorted) . '|' . implode(',', $fileIdsSorted));
 
         $cached = $this->cache->getRagResult($cacheKey);
         if ($cached !== null) {
@@ -34,33 +40,68 @@ final class RagService
         $vector    = $this->embeddings->embedOne($question);
         $vectorStr = '[' . implode(',', $vector) . ']';
 
-        $sql = <<<SQL
-            SELECT r.data,
-                   1 - (r.vector <=> :vector::vector) AS score
-            FROM media_rows r
-            JOIN media_files f ON f.id = r.file_id
-            WHERE r.vector IS NOT NULL
-              AND f.status = 'active'
-              AND (:team::text IS NULL OR f.team = :team)
-            ORDER BY r.vector <=> :vector::vector
-            LIMIT :limit
-        SQL;
+        [$sql, $params] = $this->buildQuery($vectorStr, $teams, $fileIds);
 
-        $rawRows = $this->connection->fetchAllAssociative($sql, [
-            'vector' => $vectorStr,
-            'team'   => $team,
-            'limit'  => self::TOP_K,
-        ]);
+        $rawRows = $this->connection->fetchAllAssociative($sql, $params);
 
         $result = array_map(static function (array $row): array {
             return [
-                'data'  => is_string($row['data']) ? json_decode($row['data'], true) : $row['data'],
-                'score' => round((float) $row['score'], 4),
+                'data'      => is_string($row['data']) ? json_decode($row['data'], true) : $row['data'],
+                'score'     => round((float) $row['score'], 4),
+                'team'      => $row['team'] ?? null,
+                'file_id'   => (int) $row['file_id'],
+                'file_name' => $row['file_name'] ?? null,
             ];
         }, $rawRows);
 
         $this->cache->setRagResult($cacheKey, $result);
 
         return $result;
+    }
+
+    /**
+     * @param  string[]  $teams
+     * @param  int[]     $fileIds
+     * @return array{0: string, 1: array<string, mixed>}
+     */
+    private function buildQuery(string $vectorStr, array $teams, array $fileIds): array
+    {
+        $params    = ['vector' => $vectorStr, 'limit' => self::TOP_K];
+        $condition = '';
+
+        if (!empty($fileIds)) {
+            $placeholders = [];
+            foreach (array_values($fileIds) as $i => $id) {
+                $key            = "fid{$i}";
+                $params[$key]   = (int) $id;
+                $placeholders[] = ":{$key}";
+            }
+            $condition = 'AND r.file_id IN (' . implode(', ', $placeholders) . ')';
+        } elseif (!empty($teams)) {
+            $placeholders = [];
+            foreach (array_values($teams) as $i => $team) {
+                $key            = "team{$i}";
+                $params[$key]   = $team;
+                $placeholders[] = ":{$key}";
+            }
+            $condition = 'AND f.team IN (' . implode(', ', $placeholders) . ')';
+        }
+
+        $sql = <<<SQL
+            SELECT r.data,
+                   f.id   AS file_id,
+                   f.name AS file_name,
+                   f.team,
+                   1 - (r.vector <=> :vector::vector) AS score
+            FROM media_rows r
+            JOIN media_files f ON f.id = r.file_id
+            WHERE r.vector IS NOT NULL
+              AND f.status = 'active'
+              {$condition}
+            ORDER BY r.vector <=> :vector::vector
+            LIMIT :limit
+        SQL;
+
+        return [$sql, $params];
     }
 }

@@ -525,14 +525,17 @@ LIMIT 20
 
 ---
 
-### Этап 6 — RAG чат с SSE стримингом (~1.5 дня)
+### Этап 6 — RAG чат с SSE стримингом ✅
+
+**Завершён:** 2026-04-05
 
 **Результат:** пишешь вопрос → получаешь стримящийся ответ на основе данных медиапланов
 
-- [ ] `ContextBuilder` — 20 jsonb строк → читаемый текст + system prompt
-- [ ] `POST /api/chat` — Redis кэш → embed → RagService → OpenAI stream → SSE
-- [ ] Vue: `ChatWindow.vue` — EventSource, стриминг текста, история в Pinia
-- [ ] Парсинг JSON из ответа LLM → рендеринг карточек metrics/recommendation
+- [x] `ContextBuilder` — 20 jsonb строк → читаемый текст + system prompt
+- [x] `POST /api/chat` — embed → RagService → OpenAI stream → SSE
+- [x] Vue: `ChatView.vue` — fetch + ReadableStream, стриминг текста, история в Pinia
+- [x] Парсинг JSON из ответа LLM → рендеринг карточек metrics/recommendation
+- [x] nginx: `fastcgi_buffering off` для `/api/chat`
 
 ```php
 return new StreamedResponse(function() use ($context, $question) {
