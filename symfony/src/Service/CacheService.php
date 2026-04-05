@@ -6,7 +6,7 @@ namespace App\Service;
 
 use Predis\ClientInterface;
 
-final class CacheService
+class CacheService
 {
     public function __construct(private readonly ClientInterface $redis) {}
 

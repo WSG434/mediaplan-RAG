@@ -46,12 +46,14 @@ final class ExcelParser
      */
     private function generateRows(\PhpOffice\PhpSpreadsheet\Worksheet\RowIterator $rowIterator, array $columns): \Generator
     {
-        foreach ($rowIterator as $row) {
+        // foreach вызывает rewind() и повторно читает заголовок — используем while
+        while ($rowIterator->valid()) {
+            $row          = $rowIterator->current();
             $cellIterator = $row->getCellIterator();
             $cellIterator->setIterateOnlyExistingCells(false);
 
             $record = [];
-            $i = 0;
+            $i      = 0;
             foreach ($cellIterator as $cell) {
                 $header = $columns[$i++] ?? '';
                 if ($header !== '') {
@@ -62,6 +64,8 @@ final class ExcelParser
             if (array_filter($record, static fn ($v) => $v !== null && $v !== '') !== []) {
                 yield $record;
             }
+
+            $rowIterator->next();
         }
     }
 }

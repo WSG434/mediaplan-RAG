@@ -85,3 +85,6 @@ Homestead.yaml
 auth.json
 /**/TmpCommand.php
 /rules
+
+# Manual test samples (real data, not for VCS)
+/tests/Fixtures/samples/
