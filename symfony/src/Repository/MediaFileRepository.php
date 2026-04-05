@@ -32,4 +32,25 @@ final class MediaFileRepository extends ServiceEntityRepository
     {
         return $this->findBy(['status' => MediaFileStatus::ACTIVE]);
     }
+
+    /**
+     * @return array<int, array{id: int, name: string, team: string|null, rows_count: int|null, uploaded_at: string}>
+     */
+    public function findActiveWithStats(?string $team = null): array
+    {
+        $criteria = ['status' => MediaFileStatus::ACTIVE];
+        if ($team !== null) {
+            $criteria['team'] = $team;
+        }
+
+        $files = $this->findBy($criteria, ['uploadedAt' => 'DESC']);
+
+        return array_map(static fn(MediaFile $f) => [
+            'id'         => $f->getId(),
+            'name'       => $f->getName(),
+            'team'       => $f->getTeam(),
+            'rows_count' => $f->getRowsCount(),
+            'uploaded_at' => $f->getUploadedAt()->toIso8601String(),
+        ], $files);
+    }
 }
