@@ -74,13 +74,13 @@ docker compose up -d --build
 **Что работает сейчас:**
 - Загрузка xlsx/xls → S3 → парсинг → строки в БД → статус в Redis
 - CRUD: retry, archive, delete с очисткой S3
-- Vue: таблица файлов, polling статусов, модалка со строками и пагинацией
+- Vue: пароль-защита (localStorage), таблица файлов, polling статусов, модалка со строками и пагинацией
 - Эмбеддинги строк через OpenAI → pgvector, similarity search
 - RAG чат: agentic tool loop (до 3 раундов), карточки metrics/recommendation
 - InputGuardService: max 2000 символов, защита от prompt injection
 - OutputGuardService: валидация JSON схемы + PII masking (email, телефон, паспорт, ФИО)
 - AggregationService: SUM/AVG/COUNT/MIN/MAX по колонкам media_rows с groupBy
-- 15 тест-файлов, все зелёные
+- 15 тест-файлов (unit: 58 тестов, integration: требует контейнеров)
 
 **API:**
 ```

@@ -556,6 +556,7 @@ LIMIT 20
 - [x] Интерфейсы для тестируемости: `RagServiceInterface`, `AggregationServiceInterface`, `MediaFileRepositoryInterface`
 - [x] Vue: `ChatView.vue` — fetch + ReadableStream, история в Pinia, карточки metrics/recommendation
 - [x] Unit тесты: `InputGuardService`, `OutputGuardService`, `PiiMaskingService`, `ChatToolsService`
+- [x] Vue: `App.vue` — пароль-защита через модалку (пароль в коде, флаг в `localStorage`)
 
 **Ключевые решения:**
 - Ответ буферизуется полностью перед отправкой (не чанками) — OutputGuard должен видеть весь JSON
@@ -587,9 +588,9 @@ docs_formats:
 
 - [ ] GraphQL: запросы для `MediaRow` с фильтрами team/status/period и cursor-пагинацией
 - [ ] GraphQL: агрегаты для дашборда (KPI по командам)
-- [ ] Vue: `DataTable.vue` — колонки из GraphQL, динамические фильтры, горизонтальный скролл
-- [ ] Vue: `DashboardView.vue` — KPI из GraphQL + Redis кэш, бар-чарт (Chart.js)
-- [ ] `PATCH /api/files/{id}` (REST) — архивирование → инвалидация Redis кэшей
+- [ ] Vue: `DataTable.vue` — колонки из API (`/api/schema`), динамические фильтры, горизонтальный скролл
+- [ ] Vue: `DashboardView.vue` — KPI-карточки + бар-чарт (Chart.js)
+- [ ] `GET /api/dashboard` (REST) — агрегаты по командам, кэш Redis `dashboard:totals`
 
 ---
 
