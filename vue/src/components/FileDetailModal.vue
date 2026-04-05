@@ -3,37 +3,41 @@
     <div class="overlay" @click.self="$emit('close')">
       <div class="modal">
         <div class="modal-header">
-          <div>
-            <div class="modal-title">{{ detail?.name }}</div>
+          <div class="modal-info">
+            <p class="modal-title">{{ detail?.name }}</p>
             <div class="modal-meta">
-              <span v-if="detail?.team">{{ detail.team }}</span>
-              <span :class="['badge', `badge--${detail?.status}`]">{{ detail?.status }}</span>
+              <span v-if="detail?.team" class="meta-text">{{ detail.team }}</span>
+              <AppBadge v-if="detail?.status" :status="detail.status" />
               <span class="meta-text">{{ detail?.rows_count ?? 0 }} строк</span>
-              <span v-if="detail?.failed_rows_count" class="meta-text meta-text--warn">
+              <span v-if="detail?.failed_rows_count" class="meta-text meta-warn">
                 {{ detail.failed_rows_count }} с ошибкой
               </span>
             </div>
           </div>
-          <button class="close-btn" @click="$emit('close')">✕</button>
+          <AppButton title="Закрыть" @click="$emit('close')">
+            <IconClose :size="15" />
+          </AppButton>
         </div>
 
-        <div v-if="loading" class="modal-loading">Загрузка...</div>
+        <div v-if="loading" class="modal-loading">
+          <AppSpinner :size="18" />
+        </div>
 
         <template v-else-if="detail">
           <div class="columns-section">
-            <div class="section-label">Колонки</div>
-            <div class="columns-list">
-              <span v-for="col in detail.columns" :key="col" class="col-chip">{{ col }}</span>
+            <p class="section-label">Колонки</p>
+            <div class="chip-list">
+              <span v-for="col in detail.columns" :key="col" class="chip">{{ col }}</span>
             </div>
           </div>
 
           <div class="rows-section">
-            <div class="section-label">
+            <p class="section-label">
               Данные
               <span class="meta-text">страница {{ detail.page }}</span>
-            </div>
+            </p>
             <div class="table-wrap">
-              <table class="rows-table">
+              <table>
                 <thead>
                   <tr>
                     <th v-for="col in detail.columns" :key="col">{{ col }}</th>
@@ -48,9 +52,13 @@
             </div>
 
             <div class="pagination">
-              <button class="page-btn" :disabled="detail.page <= 1" @click="loadPage(detail.page - 1)">← Назад</button>
+              <AppButton variant="outline" :disabled="detail.page <= 1" @click="loadPage(detail.page - 1)">
+                ← Назад
+              </AppButton>
               <span class="meta-text">{{ detail.page }}</span>
-              <button class="page-btn" :disabled="detail.rows.length < detail.limit" @click="loadPage(detail.page + 1)">Далее →</button>
+              <AppButton variant="outline" :disabled="detail.rows.length < detail.limit" @click="loadPage(detail.page + 1)">
+                Далее →
+              </AppButton>
             </div>
           </div>
         </template>
@@ -62,6 +70,10 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useFilesStore, type MediaFileDetail } from '../stores/files'
+import AppBadge from './ui/AppBadge.vue'
+import AppButton from './ui/AppButton.vue'
+import AppSpinner from './ui/AppSpinner.vue'
+import { IconClose } from './icons'
 
 const props = defineProps<{ fileId: number }>()
 defineEmits<{ close: [] }>()
@@ -83,120 +95,170 @@ watch(() => props.fileId, () => loadPage(1), { immediate: true })
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(0, 0, 0, 0.45);
   z-index: 200;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: var(--space-5);
 }
+
 .modal {
-  background: #fff;
-  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
   width: 100%;
   max-width: 900px;
   max-height: 80vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
 }
+
+/* ─── Header ────────────────────── */
 .modal-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 20px 24px 16px;
-  border-bottom: 1px solid #e5e5e5;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
-.modal-title { font-size: 0.95rem; font-weight: 600; color: #111; margin-bottom: 6px; }
-.modal-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.close-btn {
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-size: 0.85rem;
-  color: #aaa;
-  padding: 2px;
-  line-height: 1;
-  transition: color 0.15s;
-  flex-shrink: 0;
+
+.modal-info {
+  min-width: 0;
 }
-.close-btn:hover { color: #333; }
-.modal-loading { padding: 40px; text-align: center; color: #888; font-size: 0.9rem; }
+
+.modal-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0 0 var(--space-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.modal-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* ─── Loading ───────────────────── */
+.modal-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-7);
+}
+
+/* ─── Columns section ───────────── */
 .columns-section {
-  padding: 16px 24px;
-  border-bottom: 1px solid #e5e5e5;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
+
+/* ─── Rows section ──────────────── */
 .rows-section {
   display: flex;
   flex-direction: column;
   overflow: hidden;
   flex: 1;
 }
+
 .section-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #888;
-  margin-bottom: 8px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 24px 0;
+  gap: var(--space-2);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+  margin: 0 0 var(--space-2);
 }
-.columns-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.col-chip {
-  font-size: 0.75rem;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: #f3f4f6;
-  color: #374151;
-  border: 1px solid #e5e7eb;
+
+.rows-section .section-label {
+  padding: var(--space-3) var(--space-5) 0;
 }
-.table-wrap { overflow: auto; flex: 1; padding: 0 24px; }
-.rows-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; white-space: nowrap; }
-.rows-table th {
+
+/* ─── Chips ─────────────────────── */
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.chip {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+/* ─── Table ─────────────────────── */
+.table-wrap {
+  overflow: auto;
+  flex: 1;
+  padding: 0 var(--space-5);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+
+thead th {
   position: sticky;
   top: 0;
-  background: #f9fafb;
+  background: var(--bg-subtle);
   padding: 6px 12px;
   text-align: left;
-  font-weight: 600;
-  font-size: 0.72rem;
-  color: #6b7280;
-  border-bottom: 1px solid #e5e5e5;
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+  border-bottom: 1px solid var(--border);
 }
-.rows-table td { padding: 5px 12px; border-bottom: 1px solid #f3f4f6; color: #374151; }
-.rows-table tbody tr:hover td { background: #f9fafb; }
+
+tbody td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text);
+}
+
+tbody tr:hover td {
+  background: var(--bg-hover);
+}
+
+/* ─── Pagination ────────────────── */
 .pagination {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 24px;
-  border-top: 1px solid #e5e5e5;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
-.page-btn {
-  background: none;
-  border: 1px solid #e5e5e5;
-  border-radius: 6px;
-  padding: 4px 12px;
-  font-size: 0.8rem;
-  cursor: pointer;
-  color: #374151;
-  transition: background 0.15s;
+
+/* ─── Shared ────────────────────── */
+.meta-text {
+  font-size: 12px;
+  color: var(--text-secondary);
 }
-.page-btn:hover:not(:disabled) { background: #f3f4f6; }
-.page-btn:disabled { opacity: 0.4; cursor: default; }
-.badge { padding: 2px 7px; border-radius: 4px; font-size: 0.72rem; font-weight: 500; }
-.badge--queued     { background: #fef3c7; color: #92400e; }
-.badge--processing { background: #dbeafe; color: #1e40af; }
-.badge--active     { background: #d1fae5; color: #065f46; }
-.badge--failed     { background: #fee2e2; color: #991b1b; }
-.badge--archived   { background: #f3f4f6; color: #6b7280; }
-.meta-text { font-size: 0.8rem; color: #888; }
-.meta-text--warn { color: #dc2626; }
+
+.meta-warn {
+  color: var(--danger);
+}
 </style>

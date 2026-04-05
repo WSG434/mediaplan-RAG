@@ -1,8 +1,6 @@
 <template>
   <div class="dashboard">
-    <h1>Dashboard</h1>
-
-    <div v-if="notification" class="notification">{{ notification }}</div>
+    <h1 class="page-title">Dashboard</h1>
 
     <FileUpload @done="filesStore.fetchFiles()" />
 
@@ -13,67 +11,102 @@
     />
 
     <section class="files-section">
-      <h2>Файлы</h2>
-      <p v-if="filesStore.loading">Загрузка...</p>
-      <p v-else-if="filesStore.files.length === 0">Нет файлов</p>
-      <table v-else class="files-table">
-        <thead>
-          <tr>
-            <th>Имя</th>
-            <th>Команда</th>
-            <th>Статус</th>
-            <th>Строк</th>
-            <th>Колонки</th>
-            <th>Загружен</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="f in filesStore.files" :key="f.id" class="clickable-row" @click="selectedFileId = f.id">
-            <td>{{ f.name }}</td>
-            <td>{{ f.team ?? '—' }}</td>
-            <td>
-              <div class="status-cell">
-                <span :class="['badge', `badge--${f.status}`]">{{ f.status }}</span>
-                <button
-                  v-if="f.status === 'failed' && !retrying.has(f.id)"
-                  class="icon-btn"
-                  title="Повторить обработку"
-                  @click="handleRetry(f.id)"
-                >↺</button>
-                <span v-if="retrying.has(f.id)" class="retry-spinner">↺</span>
-              </div>
-            </td>
-            <td>{{ f.rows_count ?? '—' }}</td>
-            <td class="columns-cell">{{ f.columns?.join(', ') ?? '—' }}</td>
-            <td>{{ new Date(f.uploaded_at).toLocaleString('ru') }}</td>
-            <td class="actions-cell" @click.stop>
-              <div class="actions">
-                <button
-                  v-if="f.status === 'active'"
-                  class="icon-btn"
-                  title="Архивировать"
-                  @click="filesStore.archive(f.id)"
-                >⊘</button>
-                <template v-if="confirmDelete !== f.id">
-                  <button
-                    v-if="f.status !== 'archived'"
-                    class="icon-btn icon-btn--danger"
-                    title="Удалить файл"
-                    @click="confirmDelete = f.id"
-                  >✕</button>
-                </template>
-                <span v-else class="confirm-delete">
-                  Удалить?
-                  <button class="icon-btn icon-btn--danger" title="Да, удалить" @click="handleDelete(f.id)">✓</button>
-                  <button class="icon-btn" title="Отмена" @click="confirmDelete = null">✕</button>
+      <div class="section-header">
+        <span class="section-title">Файлы</span>
+        <span v-if="filesStore.files.length" class="file-count">{{ filesStore.files.length }}</span>
+      </div>
+
+      <div class="table-container">
+        <div v-if="filesStore.loading" class="table-placeholder">
+          <AppSpinner :size="16" />
+          <span>Загрузка...</span>
+        </div>
+        <div v-else-if="filesStore.files.length === 0" class="table-placeholder">
+          Нет файлов
+        </div>
+        <table v-else>
+          <thead>
+            <tr>
+              <th class="col-name">Имя</th>
+              <th class="col-status">Статус</th>
+              <th class="col-team">Команда</th>
+              <th class="col-rows">Строк</th>
+              <th class="col-cols">Колонки</th>
+              <th class="col-date">Загружен</th>
+              <th class="col-actions"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="f in filesStore.files"
+              :key="f.id"
+              class="file-row"
+              @click="selectedFileId = f.id"
+            >
+              <td class="col-name">
+                <span class="file-name">
+                  <IconFile :size="13" class="file-icon" />
+                  {{ f.name }}
                 </span>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              </td>
+              <td class="col-status">
+                <span class="status-cell">
+                  <AppBadge :status="f.status" />
+                  <AppButton
+                    v-if="f.status === 'failed' && !retrying.has(f.id)"
+                    title="Повторить"
+                    @click.stop="handleRetry(f.id)"
+                  >
+                    <IconRefresh :size="12" />
+                  </AppButton>
+                  <AppSpinner v-if="retrying.has(f.id)" :size="12" />
+                </span>
+              </td>
+              <td class="col-team cell-muted">{{ f.team ?? '—' }}</td>
+              <td class="col-rows cell-muted cell-num">{{ f.rows_count ?? '—' }}</td>
+              <td class="col-cols cell-muted cell-truncate">{{ f.columns?.join(', ') ?? '—' }}</td>
+              <td class="col-date cell-muted">{{ fmtDate(f.uploaded_at) }}</td>
+              <td class="col-actions" @click.stop>
+                <span class="row-actions">
+                  <template v-if="confirmDelete !== f.id">
+                    <AppButton
+                      v-if="f.status === 'active'"
+                      title="Архивировать"
+                      @click="filesStore.archive(f.id)"
+                    >
+                      <IconArchive :size="13" />
+                    </AppButton>
+                    <AppButton
+                      v-if="f.status !== 'archived'"
+                      variant="danger"
+                      title="Удалить"
+                      @click="confirmDelete = f.id"
+                    >
+                      <IconTrash :size="13" />
+                    </AppButton>
+                  </template>
+                  <template v-else>
+                    <span class="confirm-label">Удалить?</span>
+                    <AppButton variant="danger" title="Да" @click="handleDelete(f.id)">
+                      <IconCheck :size="12" />
+                    </AppButton>
+                    <AppButton title="Отмена" @click="confirmDelete = null">
+                      <IconClose :size="12" />
+                    </AppButton>
+                  </template>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
+
+    <Teleport to="body">
+      <Transition name="toast">
+        <div v-if="notification" class="toast">{{ notification }}</div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -81,6 +114,10 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import FileUpload from '../components/FileUpload.vue'
 import FileDetailModal from '../components/FileDetailModal.vue'
+import AppBadge from '../components/ui/AppBadge.vue'
+import AppButton from '../components/ui/AppButton.vue'
+import AppSpinner from '../components/ui/AppSpinner.vue'
+import { IconFile, IconArchive, IconTrash, IconRefresh, IconCheck, IconClose } from '../components/icons'
 import { useFilesStore } from '../stores/files'
 
 const filesStore = useFilesStore()
@@ -91,6 +128,13 @@ const selectedFileId = ref<number | null>(null)
 
 const ACTIVE_STATUSES = ['queued', 'processing']
 let pollTimer: ReturnType<typeof setTimeout> | null = null
+
+function fmtDate(iso: string) {
+  return new Date(iso).toLocaleString('ru', {
+    day: '2-digit', month: '2-digit', year: '2-digit',
+    hour: '2-digit', minute: '2-digit',
+  })
+}
 
 function schedulePoll() {
   const hasActive = filesStore.files.some(f => ACTIVE_STATUSES.includes(f.status))
@@ -132,63 +176,181 @@ async function handleDelete(id: number) {
 </script>
 
 <style scoped>
-.dashboard { max-width: 1100px; margin: 0 auto; padding: 24px; }
-h1 { margin-bottom: 24px; }
-.files-section { margin-top: 32px; }
-h2 { margin-bottom: 12px; }
-.files-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-.files-table th, .files-table td { padding: 8px 12px; border: 1px solid #e5e7eb; text-align: left; }
-.files-table th { background: #f9fafb; font-weight: 600; }
-.clickable-row { cursor: pointer; }
-.clickable-row:hover td { background: #f9fafb; }
-.columns-cell { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actions-cell { white-space: nowrap; width: 1%; }
-.actions { display: flex; align-items: center; gap: 6px; }
-.status-cell { display: flex; align-items: center; gap: 6px; }
-.badge { padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
-.badge--queued     { background: #fef3c7; color: #92400e; }
-.badge--processing { background: #dbeafe; color: #1e40af; }
-.badge--active     { background: #d1fae5; color: #065f46; }
-.badge--failed     { background: #fee2e2; color: #991b1b; }
-.badge--archived   { background: #f3f4f6; color: #6b7280; }
-.icon-btn {
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-size: 0.9rem;
-  color: #9ca3af;
-  line-height: 1;
-  padding: 0;
-  transition: color 0.15s;
+.dashboard {
+  max-width: 1080px;
+  margin: 0 auto;
 }
-.icon-btn:hover { color: #374151; }
-.icon-btn--danger { color: #d1d5db; }
-.icon-btn--danger:hover { color: #dc2626; }
-.confirm-delete {
+
+.page-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  margin: 0 0 var(--space-5);
+}
+
+/* ─── Section ─────────────────────────────────────── */
+.files-section {
+  margin-top: var(--space-6);
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.file-count {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1px 7px;
+  line-height: 1.6;
+}
+
+/* ─── Table wrapper ───────────────────────────────── */
+.table-container {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.table-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-7);
+  color: var(--text-tertiary);
+}
+
+/* ─── Table ───────────────────────────────────────── */
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+thead th {
+  padding: 7px 12px;
+  background: var(--bg-subtle);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+tbody td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text);
+  vertical-align: middle;
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.file-row {
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.file-row:hover td {
+  background: var(--bg-hover);
+}
+
+/* ─── Cell variants ───────────────────────────────── */
+.cell-muted  { color: var(--text-secondary) !important; }
+.cell-num    { text-align: right; font-variant-numeric: tabular-nums; }
+.cell-truncate {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ─── Column sizing ───────────────────────────────── */
+.col-name    { width: 30%; }
+.col-status  { width: 140px; }
+.col-team    { width: 110px; }
+.col-rows    { width: 70px; text-align: right; }
+.col-date    { width: 130px; white-space: nowrap; }
+.col-actions { width: 80px; white-space: nowrap; }
+
+/* ─── File name ───────────────────────────────────── */
+.file-name {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.8rem;
-  color: #374151;
+  gap: var(--space-2);
+  font-weight: 500;
 }
-.retry-spinner {
-  font-size: 1rem;
-  color: #9ca3af;
-  animation: spin 0.8s linear infinite;
-  display: inline-block;
+
+.file-icon {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
-.notification {
+
+/* ─── Status cell ─────────────────────────────────── */
+.status-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* ─── Row actions ─────────────────────────────────── */
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.file-row:hover .row-actions {
+  opacity: 1;
+}
+
+.confirm-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+  padding: 0 var(--space-1);
+  white-space: nowrap;
+}
+
+/* ─── Toast ───────────────────────────────────────── */
+.toast {
   position: fixed;
   top: 16px;
   right: 16px;
-  background: #d1fae5;
-  color: #065f46;
   padding: 10px 16px;
-  border-radius: 8px;
-  font-size: 0.875rem;
+  border-radius: var(--radius-lg);
+  font-size: 13px;
   font-weight: 500;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-  z-index: 100;
+  box-shadow: var(--shadow-md);
+  max-width: 320px;
+  z-index: 1000;
+  background: var(--status-active-bg);
+  color: var(--status-active-text);
+  border: 1px solid var(--border);
 }
+
+.toast-enter-active,
+.toast-leave-active { transition: opacity 0.2s, transform 0.2s; }
+.toast-enter-from,
+.toast-leave-to     { opacity: 0; transform: translateY(-4px); }
 </style>

@@ -1,8 +1,117 @@
 <template>
-  <nav>
-    <RouterLink to="/">Dashboard</RouterLink>
-    <RouterLink to="/table">Таблица</RouterLink>
-    <RouterLink to="/chat">Чат</RouterLink>
-  </nav>
-  <RouterView />
+  <header class="app-header">
+    <div class="header-col">
+      <span class="app-logo">
+        <IconLayers :size="16" />
+        Phoenix
+      </span>
+    </div>
+
+    <nav class="app-nav">
+      <RouterLink to="/">Dashboard</RouterLink>
+      <RouterLink to="/table">Таблица</RouterLink>
+      <RouterLink to="/chat">Чат</RouterLink>
+    </nav>
+
+    <div class="header-col header-col--end">
+      <AppButton :title="isDark ? 'Светлая тема' : 'Тёмная тема'" @click="toggleTheme">
+        <IconSun v-if="isDark" :size="15" />
+        <IconMoon v-else :size="15" />
+      </AppButton>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <RouterView />
+  </main>
 </template>
+
+<script setup lang="ts">
+import { ref } from 'vue'
+import { IconLayers, IconSun, IconMoon } from './components/icons'
+import AppButton from './components/ui/AppButton.vue'
+
+const isDark = ref(localStorage.getItem('theme') === 'dark')
+
+function applyTheme(dark: boolean) {
+  document.documentElement.classList.toggle('dark', dark)
+}
+
+applyTheme(isDark.value)
+
+function toggleTheme() {
+  isDark.value = !isDark.value
+  localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
+  applyTheme(isDark.value)
+}
+</script>
+
+<style scoped>
+.app-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 var(--space-6);
+  height: 52px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.header-col {
+  display: flex;
+  align-items: center;
+}
+
+.header-col--end {
+  justify-content: flex-end;
+}
+
+.app-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.app-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 3px;
+}
+
+.app-nav a {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 5px 14px;
+  border-radius: var(--radius-md);
+  transition: color 0.15s, background 0.15s;
+  white-space: nowrap;
+}
+
+.app-nav a:hover {
+  color: var(--text);
+}
+
+.app-nav a.router-link-active {
+  color: var(--text);
+  background: var(--bg);
+  box-shadow: var(--shadow-sm);
+}
+
+.app-main {
+  flex: 1;
+  padding: var(--space-6);
+}
+</style>

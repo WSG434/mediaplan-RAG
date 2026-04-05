@@ -1,0 +1,75 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+
+/* ─── Light ─────────────────────────────────────── */
+:root {
+  --bg:            #fafafa;
+  --bg-subtle:     #f2f2f3;
+  --bg-hover:      #ebebec;
+  --border:        #e4e4e7;
+  --border-strong: #c8c8cc;
+  --text:          #0f0f10;
+  --text-secondary:#6b6b78;
+  --text-tertiary: #b0b0bc;
+  --accent:        #5c6af6;
+  --accent-hover:  #4858f0;
+  --danger:        #e5484d;
+  --danger-bg:     rgba(229, 72, 77, 0.08);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.07), 0 1px 2px rgba(0,0,0,0.04);
+  --shadow-md: 0 4px 16px rgba(0,0,0,0.08), 0 2px 4px rgba(0,0,0,0.05);
+}
+
+/* ─── Dark ──────────────────────────────────────── */
+html.dark {
+  --bg:            #0c0c0d;
+  --bg-subtle:     #141416;
+  --bg-hover:      #1e1e21;
+  --border:        #28282d;
+  --border-strong: #3c3c43;
+  --text:          #e8e8ea;
+  --text-secondary:#8b8b96;
+  --text-tertiary: #48484f;
+  --accent:        #7c85fa;
+  --accent-hover:  #939cf8;
+  --danger:        #f87171;
+  --danger-bg:     rgba(248, 113, 113, 0.10);
+
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.30), 0 1px 2px rgba(0,0,0,0.20);
+  --shadow-md: 0 4px 16px rgba(0,0,0,0.35), 0 2px 4px rgba(0,0,0,0.25);
+}
+
+/* ─── Status (semantic) ─────────────────────────── */
+:root {
+  --status-queued-bg:       #fefce8;
+  --status-queued-text:     #854d0e;
+  --status-processing-bg:   #eff6ff;
+  --status-processing-text: #1d4ed8;
+  --status-active-bg:       #f0fdf4;
+  --status-active-text:     #166534;
+  --status-failed-bg:       #fef2f2;
+  --status-failed-text:     #991b1b;
+}
+
+html.dark {
+  --status-queued-bg:       #2a2500;
+  --status-queued-text:     #fbbf24;
+  --status-processing-bg:   #0a1929;
+  --status-processing-text: #60a5fa;
+  --status-active-bg:       #0a1f0e;
+  --status-active-text:     #4ade80;
+  --status-failed-bg:       #1f0a0a;
+  --status-failed-text:     #f87171;
+}
