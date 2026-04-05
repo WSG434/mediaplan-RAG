@@ -65,6 +65,28 @@ final class ContextBuilder
             PROMPT;
     }
 
+    /**
+     * @param array<int, array{id: int, name: string, team: string|null, columns: string[], rows_count: int|null, uploaded_at: string}> $fileStats
+     */
+    public function buildRoutingSystemPrompt(array $fileStats): string
+    {
+        $schema = json_encode($fileStats, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+
+        return <<<PROMPT
+            You are a media planning assistant. Use the provided tools to answer the user's question.
+
+            Tool selection rules:
+            - Questions about totals, sums, amounts, budgets, spend, costs, how much → use aggregate_data
+            - Questions about comparing teams/files, breakdown by team → use aggregate_data with group_by
+            - Questions about file count, file names, teams, upload dates → use get_files_metadata
+            - Questions about specific campaign details, placements, creatives → use search_content
+            - When you need column names before aggregating, call get_files_metadata first
+
+            Available files and their columns:
+            {$schema}
+            PROMPT;
+    }
+
     public function buildToolResultSystemPrompt(): string
     {
         return <<<PROMPT
@@ -84,6 +106,11 @@ final class ContextBuilder
 
             Include 0–5 metrics (use empty array [] if none apply). Use the same language as the user's question.
             For metadata questions (file count, names, teams) use empty arrays for metrics and sources.
+
+            Number formatting rules:
+            - Format large numbers with spaces as thousands separators: 14 442 000
+            - Always append the currency symbol if known: 14 442 000 ₽
+            - Percentages with one decimal: 12.5%
             PROMPT;
     }
 }

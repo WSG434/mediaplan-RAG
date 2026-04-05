@@ -10,7 +10,9 @@ final class ChatToolsService
 {
     public function __construct(
         private readonly RagService $rag,
+        private readonly AggregationService $aggregation,
         private readonly MediaFileRepository $fileRepo,
+        private readonly PiiMaskingService $pii,
     ) {}
 
     /** @return array<int, array<string, mixed>> */
@@ -21,7 +23,7 @@ final class ChatToolsService
                 'type'     => 'function',
                 'function' => [
                     'name'        => 'search_content',
-                    'description' => 'Semantic search over media planning data. Use for questions about campaign metrics, budgets, reach, frequency, or any content inside files.',
+                    'description' => 'Semantic search over media planning data. Use for questions about specific campaigns, placements, creative details, or any content inside files.',
                     'parameters'  => [
                         'type'       => 'object',
                         'properties' => [
@@ -37,12 +39,30 @@ final class ChatToolsService
                 'type'     => 'function',
                 'function' => [
                     'name'        => 'get_files_metadata',
-                    'description' => 'Returns metadata about uploaded files: count, names, teams, row counts, upload dates. Use for: "how many documents", "which files", "list files", "what teams have data".',
+                    'description' => 'Returns metadata about uploaded files: count, names, teams, column names, row counts, upload dates. Use for: "how many documents", "which files", "list files", "what teams", "when was last upload". Also use this first if you need to discover column names before aggregating.',
                     'parameters'  => [
                         'type'       => 'object',
                         'properties' => [
                             'team' => ['type' => 'string', 'description' => 'Optional: filter to a specific team'],
                         ],
+                    ],
+                ],
+            ],
+            [
+                'type'     => 'function',
+                'function' => [
+                    'name'        => 'aggregate_data',
+                    'description' => 'Aggregate numeric values from file data. Use for: totals, averages, comparisons between teams/files, budget summaries, "how much", "compare teams", "by team". Column name must match file columns exactly (check get_files_metadata if unsure).',
+                    'parameters'  => [
+                        'type'       => 'object',
+                        'properties' => [
+                            'column'      => ['type' => 'string', 'description' => 'Exact column name from file data to aggregate'],
+                            'aggregation' => ['type' => 'string', 'enum' => ['SUM', 'AVG', 'COUNT', 'MIN', 'MAX']],
+                            'group_by'    => ['type' => 'string', 'enum' => ['team', 'file'], 'description' => 'Group results by team or by file'],
+                            'teams'       => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional: filter to these teams'],
+                            'file_ids'    => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Optional: filter to these file IDs'],
+                        ],
+                        'required'   => ['column', 'aggregation'],
                     ],
                 ],
             ],
@@ -56,14 +76,16 @@ final class ChatToolsService
      */
     public function execute(string $toolName, array $args, array $requestTeams, array $requestFileIds): string
     {
-        return match ($toolName) {
+        $result = match ($toolName) {
             'search_content'     => $this->executeSearchContent($args, $requestTeams, $requestFileIds),
             'get_files_metadata' => $this->executeGetFilesMetadata($args),
+            'aggregate_data'     => $this->executeAggregateData($args, $requestTeams, $requestFileIds),
             default              => json_encode(['error' => "Unknown tool: {$toolName}"]),
         };
+
+        return $this->pii->maskJson($result);
     }
 
-    /** @param string[] $defaultTeams @param int[] $defaultFileIds */
     private function executeSearchContent(array $args, array $defaultTeams, array $defaultFileIds): string
     {
         $query = trim((string) ($args['query'] ?? ''));
@@ -90,5 +112,37 @@ final class ChatToolsService
         $files = $this->fileRepo->findActiveWithStats($team);
 
         return json_encode(['total_files' => count($files), 'files' => $files]);
+    }
+
+    private function executeAggregateData(array $args, array $defaultTeams, array $defaultFileIds): string
+    {
+        $column = trim((string) ($args['column'] ?? ''));
+        if ($column === '') {
+            return json_encode(['error' => 'column is required']);
+        }
+
+        $aggregation = strtoupper((string) ($args['aggregation'] ?? 'SUM'));
+        $groupBy     = isset($args['group_by']) && $args['group_by'] !== '' ? (string) $args['group_by'] : null;
+
+        $teams   = isset($args['teams']) && is_array($args['teams']) && count($args['teams']) > 0
+            ? array_values(array_map('strval', $args['teams']))
+            : $defaultTeams;
+
+        $fileIds = isset($args['file_ids']) && is_array($args['file_ids']) && count($args['file_ids']) > 0
+            ? array_values(array_map('intval', $args['file_ids']))
+            : $defaultFileIds;
+
+        try {
+            $results = $this->aggregation->aggregate($column, $aggregation, $groupBy, $teams, $fileIds);
+
+            return json_encode([
+                'column'      => $column,
+                'aggregation' => $aggregation,
+                'group_by'    => $groupBy,
+                'results'     => $results,
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return json_encode(['error' => $e->getMessage()]);
+        }
     }
 }

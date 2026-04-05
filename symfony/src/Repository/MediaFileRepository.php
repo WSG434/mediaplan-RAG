@@ -49,6 +49,7 @@ final class MediaFileRepository extends ServiceEntityRepository
             'id'         => $f->getId(),
             'name'       => $f->getName(),
             'team'       => $f->getTeam(),
+            'columns'    => $f->getColumns() ?? [],
             'rows_count' => $f->getRowsCount(),
             'uploaded_at' => $f->getUploadedAt()->toIso8601String(),
         ], $files);

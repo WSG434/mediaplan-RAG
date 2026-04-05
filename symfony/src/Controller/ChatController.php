@@ -7,6 +7,8 @@ namespace App\Controller;
 use App\Repository\MediaFileRepository;
 use App\Service\ChatToolsService;
 use App\Service\ContextBuilder;
+use App\Service\InputGuardService;
+use App\Service\OutputGuardService;
 use App\Service\RagService;
 use OpenAI\Client;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -19,6 +21,8 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/api')]
 final class ChatController extends AbstractController
 {
+    private const int MAX_TOOL_ROUNDS = 3;
+
     private ?Client $openai = null;
 
     public function __construct(
@@ -26,6 +30,8 @@ final class ChatController extends AbstractController
         private readonly ContextBuilder $context,
         private readonly MediaFileRepository $fileRepo,
         private readonly ChatToolsService $tools,
+        private readonly InputGuardService $inputGuard,
+        private readonly OutputGuardService $outputGuard,
         #[Autowire(env: 'OPENAI_API_KEY')]
         private readonly string $apiKey,
         #[Autowire(env: 'OPENAI_BASE_URL')]
@@ -44,6 +50,12 @@ final class ChatController extends AbstractController
             return $this->json(['error' => 'question is required'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
+        try {
+            $question = $this->inputGuard->validate($question);
+        } catch (\InvalidArgumentException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
         $teams = [];
         if (isset($body['teams']) && is_array($body['teams'])) {
             $teams = array_values(array_filter(array_map('strval', $body['teams'])));
@@ -54,23 +66,32 @@ final class ChatController extends AbstractController
             $fileIds = array_values(array_filter(array_map('intval', $body['fileIds'])));
         }
 
-        // Phase 1: let the LLM pick a tool (non-streaming)
-        $phase1 = $this->openai()->chat()->create([
-            'model'       => $this->model,
-            'messages'    => [
-                ['role' => 'system', 'content' => "You are a media planning assistant. Use tools to answer the user's question."],
-                ['role' => 'user',   'content' => $question],
-            ],
-            'tools'       => $this->tools->getToolDefinitions(),
-            'tool_choice' => 'auto',
-        ]);
+        // Agentic tool loop (non-streaming): LLM picks and calls tools until done
+        $fileStats = $this->fileRepo->findActiveWithStats();
+        $messages  = [
+            ['role' => 'system', 'content' => $this->context->buildRoutingSystemPrompt($fileStats)],
+            ['role' => 'user',   'content' => $question],
+        ];
 
-        $choice    = $phase1->choices[0] ?? null;
-        $toolCalls = $choice?->message->toolCalls ?? [];
-        $useTools  = $choice?->finishReason === 'tool_calls' && count($toolCalls) > 0;
+        $usedTools = false;
+        for ($round = 0; $round < self::MAX_TOOL_ROUNDS; $round++) {
+            $response  = $this->openai()->chat()->create([
+                'model'       => $this->model,
+                'messages'    => $messages,
+                'tools'       => $this->tools->getToolDefinitions(),
+                'tool_choice' => 'auto',
+                'temperature' => 0,
+            ]);
 
-        if ($useTools) {
-            $assistantMsg = [
+            $choice    = $response->choices[0] ?? null;
+            $toolCalls = $choice?->message->toolCalls ?? [];
+
+            if ($choice?->finishReason !== 'tool_calls' || count($toolCalls) === 0) {
+                break;
+            }
+
+            $usedTools  = true;
+            $messages[] = [
                 'role'       => 'assistant',
                 'content'    => null,
                 'tool_calls' => array_map(fn($tc) => [
@@ -80,19 +101,19 @@ final class ChatController extends AbstractController
                 ], $toolCalls),
             ];
 
-            $messages = [
-                ['role' => 'system', 'content' => $this->context->buildToolResultSystemPrompt()],
-                ['role' => 'user',   'content' => $question],
-                $assistantMsg,
-            ];
-
             foreach ($toolCalls as $tc) {
                 $args       = json_decode($tc->function->arguments, true) ?? [];
                 $result     = $this->tools->execute($tc->function->name, $args, $teams, $fileIds);
                 $messages[] = ['role' => 'tool', 'tool_call_id' => $tc->id, 'content' => $result];
             }
+        }
 
-            return new StreamedResponse(fn() => $this->streamChat($messages), 200, $this->sseHeaders());
+        if ($usedTools) {
+            // Replace routing system prompt with answer-generation prompt
+            $answerMessages    = array_slice($messages, 1);
+            array_unshift($answerMessages, ['role' => 'system', 'content' => $this->context->buildToolResultSystemPrompt()]);
+
+            return new StreamedResponse(fn() => $this->streamChat($answerMessages), 200, $this->sseHeaders());
         }
 
         // Fallback: existing RAG path
@@ -100,12 +121,10 @@ final class ChatController extends AbstractController
         $activeFiles  = $this->fileRepo->findActive();
         $systemPrompt = $this->context->buildSystemPrompt($rows, $activeFiles);
 
-        $messages = [
+        return new StreamedResponse(fn() => $this->streamChat([
             ['role' => 'system', 'content' => $systemPrompt],
             ['role' => 'user',   'content' => $question],
-        ];
-
-        return new StreamedResponse(fn() => $this->streamChat($messages), 200, $this->sseHeaders());
+        ]), 200, $this->sseHeaders());
     }
 
     /** @param array<int, array<string, mixed>> $messages */
@@ -116,14 +135,15 @@ final class ChatController extends AbstractController
             'messages' => $messages,
         ]);
 
+        // Buffer the full response so we can validate and mask PII before sending
+        $buffer = '';
         foreach ($stream as $chunk) {
-            $text = $chunk->choices[0]->delta->content ?? '';
-            if ($text !== '') {
-                echo 'data: ' . json_encode(['text' => $text]) . "\n\n";
-                flush();
-            }
+            $buffer .= $chunk->choices[0]->delta->content ?? '';
         }
 
+        $validated = $this->outputGuard->validate($buffer);
+        echo 'data: ' . json_encode(['text' => $validated]) . "\n\n";
+        flush();
         echo "data: [DONE]\n\n";
         flush();
     }
