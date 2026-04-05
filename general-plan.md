@@ -106,33 +106,35 @@ GraphQL включается через `api_platform.graphql.enabled: true`.
 
 ---
 
-## Флоу 2 — вопрос в чате
+## Флоу 2 — вопрос в чате (Agentic Tool Loop)
 
 ```
-1. Vue        →  POST /api/chat {question, filters}
-2. Symfony    →  hash(question + filters) → GET Redis rag:{hash}
-              →  если HIT → сразу к шагу 5 со стримингом
-              →  если MISS:
-3. Symfony    →  embed(question) → OpenAI → vector[1536]   (~100ms)
-4. Symfony    →  SELECT TOP-20 FROM media_rows              (~20ms)
-                 ORDER BY vector <=> $q
-                 WHERE vector IS NOT NULL AND status=ready AND team=? AND period=?
-              →  SET Redis rag:{hash} = rows TTL 10min
-5. Symfony    →  serialize 20 jsonb строк → текст
-              →  собрать system prompt
-6. Symfony    →  POST OpenAI /chat/completions (stream=true)
-              →  StreamedResponse → text/event-stream
-7. Vue        →  EventSource читает SSE чанки
-              →  дописывает текст слово за словом
-              →  по [DONE] парсит JSON → рендерит карточки
+1. Vue        →  POST /api/chat {question, teams[], fileIds[]}
+2. Symfony    →  InputGuardService → max 2000 символов, проверка на prompt injection
+3. Symfony    →  buildRoutingSystemPrompt(fileStats) → system prompt с контекстом файлов
+
+Agentic loop (max 3 раунда):
+4. Symfony    →  POST OpenAI /chat/completions {tools, tool_choice: auto, temperature: 0}
+              →  если finish_reason = tool_calls:
+                   search_content   → RagService (Redis кэш → embed → SELECT TOP-20)
+                   get_files_metadata → MediaFileRepository::findActiveWithStats()
+                   aggregate_data   → AggregationService (SUM/AVG/COUNT/MIN/MAX)
+                   → добавить tool results в messages[] → следующий раунд
+              →  если finish_reason = stop → выход из loop
+
+5. Symfony    →  POST OpenAI /chat/completions (stream=true) с tool results в контексте
+              →  буферизовать полный ответ
+6. Symfony    →  OutputGuardService → валидация JSON схемы + PII masking
+7. Vue        →  SSE: один чанк {"text": "<полный JSON>"} + [DONE]
+              →  парсит JSON → рендерит карточки metrics/recommendation
 ```
+
+Fallback (если LLM не вызвал ни одного инструмента): прямой RAG → stream без буферизации.
 
 ### Формат SSE
 
 ```
-data: {"text": "За"}
-data: {"text": " последние"}
-data: {"text": " три месяца..."}
+data: {"text": "{\"answer\":\"...\",\"metrics\":[...],\"recommendation\":\"...\",\"sources\":[]}"}
 data: [DONE]
 ```
 
@@ -294,7 +296,8 @@ GET /api/schema → объединённые колонки всех актив�
 │   │   ├── Controller/
 │   │   │   ├── FileController.php       ← REST endpoints /api/files/*
 │   │   │   ├── SchemaController.php     ← GET /api/schema
-│   │   │   └── RagController.php        ← POST /api/rag/query
+│   │   │   ├── RagController.php        ← POST /api/rag/query
+│   │   │   └── ChatController.php       ← POST /api/chat (agentic loop + SSE)
 │   │   ├── Entity/
 │   │   │   ├── MediaFile.php            ← богатая модель, доменные методы
 │   │   │   └── MediaRow.php
@@ -307,13 +310,23 @@ GET /api/schema → объединённые колонки всех актив�
 │   │   │   ├── FileUploadedHandler.php  ← S3 → ExcelParser → batch INSERT → markAsActive
 │   │   │   └── EmbedFileHandler.php     ← строки → текст → embedBatch → vector → pgvector
 │   │   ├── Repository/
-│   │   │   └── MediaFileRepository.php
+│   │   │   ├── MediaFileRepository.php
+│   │   │   ├── MediaFileRepositoryInterface.php
+│   │   │   └── MediaRowRepository.php
 │   │   └── Service/
 │   │       ├── ExcelParser.php          ← PhpSpreadsheet → rows + columns (xlsx + xls)
 │   │       ├── CacheService.php         ← Redis: status + schema + rag кэш
 │   │       ├── EmbeddingClientInterface.php
 │   │       ├── EmbeddingClient.php      ← OpenAI /embeddings, батчи по 20
-│   │       └── RagService.php           ← embed вопроса → Redis → SELECT TOP-20 <=> cosine
+│   │       ├── RagService.php           ← embed вопроса → Redis → SELECT TOP-20 <=> cosine
+│   │       ├── RagServiceInterface.php
+│   │       ├── AggregationService.php   ← SUM/AVG/COUNT/MIN/MAX по колонке media_rows с groupBy
+│   │       ├── AggregationServiceInterface.php
+│   │       ├── ChatToolsService.php     ← определения tools + execute (search/metadata/aggregate)
+│   │       ├── ContextBuilder.php       ← system prompts: routing, tool result, RAG fallback
+│   │       ├── InputGuardService.php    ← max 2000 символов, prompt injection защита
+│   │       ├── OutputGuardService.php   ← валидация JSON схемы + PII masking
+│   │       └── PiiMaskingService.php    ← email, RU телефон, банк. карта, паспорт, ФИО
 │   ├── tests/
 │   │   ├── bootstrap.php                ← cache:clear → schema:drop → schema:create
 │   │   ├── Support/
@@ -327,7 +340,8 @@ GET /api/schema → объединённые колонки всех актив�
 │   │   │   └── samples/                 ← реальные файлы для ручного теста (gitignored)
 │   │   ├── Unit/
 │   │   │   ├── Entity/MediaFileTest.php
-│   │   │   └── Enum/MediaFileStatusTest.php
+│   │   │   ├── Enum/MediaFileStatusTest.php
+│   │   │   └── Service/                 ← ExcelParser, InputGuard, OutputGuard, PiiMasking, ChatTools
 │   │   └── Integration/
 │   │       ├── Command/                 ← UploadFile, DeleteFile, RetryFile, ArchiveFile
 │   │       ├── Query/                   ← GetFileDetail
@@ -525,39 +539,28 @@ LIMIT 20
 
 ---
 
-### Этап 6 — RAG чат с SSE стримингом ✅
+### Этап 6 — RAG чат с agentic tool loop ✅
 
-**Завершён:** 2026-04-05
+**Завершён:** 2026-04-06
 
-**Результат:** пишешь вопрос → получаешь стримящийся ответ на основе данных медиапланов
+**Результат:** пишешь вопрос → LLM сам выбирает инструменты → получаешь структурированный ответ
 
-- [x] `ContextBuilder` — 20 jsonb строк → читаемый текст + system prompt
-- [x] `POST /api/chat` — embed → RagService → OpenAI stream → SSE
-- [x] Vue: `ChatView.vue` — fetch + ReadableStream, стриминг текста, история в Pinia
-- [x] Парсинг JSON из ответа LLM → рендеринг карточек metrics/recommendation
-- [x] nginx: `fastcgi_buffering off` для `/api/chat`
+- [x] `ContextBuilder` — system prompts: routing (с контекстом файлов), tool result, RAG fallback
+- [x] `ChatToolsService` — определения tools + execute: `search_content`, `get_files_metadata`, `aggregate_data`
+- [x] `ChatController` — agentic loop до 3 раундов, fallback на прямой RAG, `streamChat()` / `sseHeaders()`
+- [x] `AggregationService` — SUM/AVG/COUNT/MIN/MAX по любой колонке JSONB, фильтры teams/fileIds, groupBy
+- [x] `InputGuardService` — max 2000 символов, паттерны prompt injection
+- [x] `OutputGuardService` — валидация JSON схемы ответа, graceful fallback для plain text
+- [x] `PiiMaskingService` — email, RU телефон, банк. карта, паспорт, ФИО (патроним)
+- [x] `MediaFileRepository::findActiveWithStats()` — список файлов с row count для routing prompt
+- [x] Интерфейсы для тестируемости: `RagServiceInterface`, `AggregationServiceInterface`, `MediaFileRepositoryInterface`
+- [x] Vue: `ChatView.vue` — fetch + ReadableStream, история в Pinia, карточки metrics/recommendation
+- [x] Unit тесты: `InputGuardService`, `OutputGuardService`, `PiiMaskingService`, `ChatToolsService`
 
-```php
-return new StreamedResponse(function() use ($context, $question) {
-    $stream = $this->openai->chat()->createStreamed([
-        'model'    => $_ENV['OPENAI_CHAT_MODEL'],
-        'messages' => [
-            ['role' => 'system', 'content' => $context],
-            ['role' => 'user',   'content' => $question],
-        ],
-    ]);
-    foreach ($stream as $chunk) {
-        $text = $chunk->choices[0]->delta->content ?? '';
-        echo "data: " . json_encode(['text' => $text]) . "\n\n";
-        ob_flush(); flush();
-    }
-    echo "data: [DONE]\n\n";
-}, 200, [
-    'Content-Type'      => 'text/event-stream',
-    'X-Accel-Buffering' => 'no',
-    'Cache-Control'     => 'no-cache',
-]);
-```
+**Ключевые решения:**
+- Ответ буферизуется полностью перед отправкой (не чанками) — OutputGuard должен видеть весь JSON
+- Routing system prompt содержит список активных файлов — LLM знает что доступно
+- `aggregate_data` использует whitelist для имён агрегаций и enum для groupBy — SQL injection невозможен
 
 ---
 

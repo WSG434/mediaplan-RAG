@@ -57,7 +57,7 @@ sequenceDiagram
 
 ---
 
-## Flow 2 — Chat (RAG + SSE)
+## Flow 2 — Chat (Agentic Tool Loop + SSE)
 
 ```mermaid
 sequenceDiagram
@@ -68,34 +68,54 @@ sequenceDiagram
     participant OpenAI
     participant PG as PostgreSQL (pgvector)
 
-    User->>Vue: вводит вопрос + фильтры (team, period)
-    Vue->>PHP: POST /api/chat {question, filters}
+    User->>Vue: вводит вопрос + фильтры (teams[], fileIds[])
+    Vue->>PHP: POST /api/chat {question, teams, fileIds}
 
-    PHP->>PHP: hash(question + filters)
-    PHP->>Redis: GET rag:{hash}
-
-    alt cache HIT
-        Redis-->>PHP: cached rows
-    else cache MISS
-        PHP->>OpenAI: POST /embeddings [question]
-        OpenAI-->>PHP: vector[1536]
-        PHP->>PG: SELECT TOP-20 WHERE vector <=> $q ORDER BY cosine
-        PG-->>PHP: 20 релевантных строк
-        PHP->>Redis: SET rag:{hash} TTL 10min
+    PHP->>PHP: InputGuardService — max 2000 символов, проверка на prompt injection
+    alt невалидный вопрос
+        PHP-->>Vue: 422 Unprocessable Entity
     end
 
-    PHP->>PHP: serialize rows → system prompt
-    PHP->>OpenAI: POST /chat/completions (stream=true)
+    PHP->>PHP: buildRoutingSystemPrompt(fileStats)
+
+    loop Agentic tool loop (max 3 раунда)
+        PHP->>OpenAI: POST /chat/completions {tools, tool_choice: auto, temperature: 0}
+        OpenAI-->>PHP: finish_reason = tool_calls | stop
+
+        alt finish_reason = tool_calls
+            loop каждый tool_call
+                alt search_content
+                    PHP->>Redis: GET rag:{hash}
+                    alt cache MISS
+                        PHP->>OpenAI: POST /embeddings [query]
+                        OpenAI-->>PHP: vector[1536]
+                        PHP->>PG: SELECT TOP-20 ORDER BY vector <=> $q
+                        PG-->>PHP: релевантные строки
+                        PHP->>Redis: SET rag:{hash} TTL 10min
+                    end
+                else get_files_metadata
+                    PHP->>PG: findActiveWithStats(?team)
+                    PG-->>PHP: список файлов
+                else aggregate_data
+                    PHP->>PG: SUM/AVG/COUNT/MIN/MAX по колонке
+                    PG-->>PHP: агрегат
+                end
+                PHP->>PHP: добавить tool result в messages[]
+            end
+        else finish_reason = stop
+            break
+        end
+    end
+
+    PHP->>OpenAI: POST /chat/completions (stream=true) с tool results в контексте
+    PHP->>PHP: буферизовать полный ответ от OpenAI
+
+    PHP->>PHP: OutputGuardService — валидация JSON схемы + PII masking
 
     PHP-->>Vue: text/event-stream (SSE)
-
-    loop SSE chunks
-        OpenAI-->>PHP: chunk
-        PHP-->>Vue: data: {"text": "..."}
-        Vue-->>User: дописывает текст слово за словом
-    end
-
+    PHP-->>Vue: data: {"text": "<полный JSON>"}
     PHP-->>Vue: data: [DONE]
+
     Vue->>Vue: парсит JSON → рендерит карточки metrics/recommendation
     Vue-->>User: итоговый ответ с метриками
 ```

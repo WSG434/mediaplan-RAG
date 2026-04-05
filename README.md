@@ -60,9 +60,9 @@ docker compose up -d --build
 | 1 | Инфраструктура — Docker, Symfony skeleton, Vue skeleton | ✅ Готово |
 | 2 | Схема БД — Entity, миграции, pgvector | ✅ Готово |
 | 3 | Загрузка файлов — S3, парсинг Excel, CRUD, Redis, Vue | ✅ Готово |
-| 4 | Тесты — PHPUnit, 60 тестов, интеграционные + unit | ✅ Готово |
+| 4 | Тесты — PHPUnit, интеграционные + unit | ✅ Готово |
 | 5 | Эмбеддинги — OpenAI, pgvector HNSW, similarity search | ✅ Готово |
-| 6 | RAG чат — SSE стриминг, ContextBuilder, карточки | ✅ Готово |
+| 6 | RAG чат — agentic tool loop, SSE, guards, PII masking | ✅ Готово |
 | 7 | Таблица и дашборд — GraphQL, фильтры, Chart.js | 🔲 |
 
 Детали каждого этапа — в [general-plan.md](general-plan.md).
@@ -76,8 +76,11 @@ docker compose up -d --build
 - CRUD: retry, archive, delete с очисткой S3
 - Vue: таблица файлов, polling статусов, модалка со строками и пагинацией
 - Эмбеддинги строк через OpenAI → pgvector, similarity search
-- RAG чат: SSE стриминг, карточки metrics/recommendation
-- 71 тест, все зелёные
+- RAG чат: agentic tool loop (до 3 раундов), карточки metrics/recommendation
+- InputGuardService: max 2000 символов, защита от prompt injection
+- OutputGuardService: валидация JSON схемы + PII masking (email, телефон, паспорт, ФИО)
+- AggregationService: SUM/AVG/COUNT/MIN/MAX по колонкам media_rows с groupBy
+- 15 тест-файлов, все зелёные
 
 **API:**
 ```
@@ -90,7 +93,7 @@ POST   /api/files/{id}/archive — архивирование (ACTIVE)
 DELETE /api/files/{id}         — удаление + S3
 GET    /api/schema             — колонки всех ACTIVE файлов по командам
 POST   /api/rag/query          — векторный поиск: TOP-20 строк по cosine similarity
-POST   /api/chat               — RAG чат: SSE стриминг ответа от LLM
+POST   /api/chat               — RAG чат: agentic tool loop + SSE стриминг
 ```
 
 **Следующий этап (7) — Таблица и дашборд (GraphQL, Chart.js).**

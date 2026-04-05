@@ -199,10 +199,18 @@ paths:
   /api/chat:
     post:
       tags: [chat]
-      summary: RAG-чат с SSE стримингом
+      summary: RAG-чат с agentic tool loop и SSE стримингом
       description: |
-        Возвращает `text/event-stream`. Чанки: `data: {"text": "..."}`.
-        Последнее событие: `data: [DONE]` — после него парсить полный JSON из накопленного текста.
+        Вопрос проходит через InputGuardService (max 2000 символов, защита от prompt injection).
+
+        **Agentic loop (до 3 раундов):** LLM выбирает инструмент → выполняется → результат добавляется в контекст → повтор при необходимости.
+        Доступные инструменты: `search_content` (RAG similarity search), `get_files_metadata` (список файлов), `aggregate_data` (SUM/AVG/COUNT/MIN/MAX).
+
+        Если LLM не вызвал инструмент — fallback на прямой RAG-запрос.
+
+        Возвращает `text/event-stream`. Единственный чанк с полным ответом: `data: {"text": "..."}`.
+        Последнее событие: `data: [DONE]` — после него парсить JSON из накопленного текста.
+        Ответ проходит через OutputGuardService: валидация JSON схемы + PII masking.
       requestBody:
         required: true
         content:
@@ -269,16 +277,20 @@ components:
       properties:
         question:
           type: string
+          maxLength: 2000
           example: Какой канал показал лучший CPM за последний квартал?
-        filters:
-          type: object
-          properties:
-            team:
-              type: string
-              example: Digital
-            period:
-              type: string
-              example: 2024-Q1
+        teams:
+          type: array
+          items:
+            type: string
+          description: Фильтр по командам (OR). Пусто = все команды.
+          example: [Digital, Offline]
+        fileIds:
+          type: array
+          items:
+            type: integer
+          description: Фильтр по конкретным файлам. Приоритет над teams.
+          example: [1, 3]
 
     ChatFinalResponse:
       description: JSON, накопленный из SSE chunks после [DONE]
