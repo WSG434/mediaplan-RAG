@@ -265,66 +265,77 @@ GET /api/schema → объединённые колонки всех актив�
 ```
 /
 ├── general-plan.md
+├── HANDOFF.md                            ← сводка для передачи контекста
 ├── setup.md                              ← команды для воспроизведения скелетонов
 ├── env.md                                ← шаблоны .env файлов
 ├── docs/
-│   ├── api/
-│   │   └── openapi.yaml                  ← spec-first контракт REST эндпоинтов
-│   ├── db/
-│   │   └── erd.md                        ← Mermaid ERD (media_files, media_rows, embeddings)
-│   ├── infra/
-│   │   └── architecture.md               ← Mermaid контейнеры и зависимости
-│   └── flows/
-│       └── user-flows.md                 ← Mermaid sequence: upload + chat
+│   ├── api/openapi.yaml                  ← spec-first контракт REST эндпоинтов
+│   ├── db/erd.md                         ← Mermaid ERD
+│   ├── infra/architecture.md             ← контейнеры и зависимости
+│   └── flows/user-flows.md              ← sequence diagrams
 ├── build/
-│   ├── docker-compose.yml                ← name: phoenix
-│   ├── .env.example                      ← порты и креды БД
+│   ├── docker-compose.yml               ← name: phoenix
+│   ├── .env.example
 │   └── docker/
-│       ├── php/Dockerfile                ← php:8.4-fpm + amqp + redis + gd
-│       ├── nginx/
-│       │   ├── Dockerfile
-│       │   └── conf.d/default.conf
-│       └── vue/Dockerfile
+│       ├── php/Dockerfile               ← php:8.4-fpm + amqp + redis + gd
+│       ├── nginx/conf.d/default.conf
+│       ├── vue/Dockerfile
+│       └── postgres/init/extensions.sql ← CREATE EXTENSION vector (для новых контейнеров)
 ├── symfony/
 │   ├── src/
+│   │   ├── Application/
+│   │   │   ├── Command/
+│   │   │   │   ├── UploadFile/          ← UploadFileCommand, UploadFileHandler, DuplicateFileException
+│   │   │   │   ├── DeleteFile/          ← DeleteFileCommand, DeleteFileHandler
+│   │   │   │   ├── RetryFile/           ← RetryFileCommand, RetryFileHandler
+│   │   │   │   └── ArchiveFile/         ← ArchiveFileCommand, ArchiveFileHandler
+│   │   │   └── Query/
+│   │   │       └── GetFileDetail/       ← GetFileDetailQuery, GetFileDetailHandler, FileDetailDto
+│   │   ├── Controller/
+│   │   │   ├── FileController.php       ← REST endpoints /api/files/*
+│   │   │   └── SchemaController.php     ← GET /api/schema
 │   │   ├── Entity/
-│   │   │   ├── MediaFile.php
+│   │   │   ├── MediaFile.php            ← богатая модель, доменные методы
 │   │   │   └── MediaRow.php
+│   │   ├── Enum/
+│   │   │   └── MediaFileStatus.php      ← QUEUED | PROCESSING | ACTIVE | ARCHIVED | FAILED
 │   │   ├── Message/
 │   │   │   ├── FileUploadedMessage.php
 │   │   │   └── EmbedFileMessage.php
 │   │   ├── MessageHandler/
-│   │   │   ├── FileUploadedHandler.php   ← парсинг Excel
-│   │   │   └── EmbedFileHandler.php      ← создание векторов
-│   │   ├── Service/
-│   │   │   ├── ExcelParser.php           ← PhpSpreadsheet → jsonb + columns
-│   │   │   ├── EmbeddingClient.php       ← OpenAI embeddings
-│   │   │   ├── RagService.php            ← similarity search + Redis кэш
-│   │   │   ├── ContextBuilder.php        ← jsonb → text prompt
-│   │   │   └── CacheService.php          ← Redis операции
-│   │   └── ApiResource/
-│   │       ├── FileResource.php          ← POST/GET /api/files
-│   │       ├── SchemaResource.php        ← GET /api/schema
-│   │       └── ChatResource.php          ← POST /api/chat (SSE)
-│   └── migrations/
+│   │   │   └── FileUploadedHandler.php  ← S3 → ExcelParser → batch INSERT → markAsActive
+│   │   ├── Repository/
+│   │   │   └── MediaFileRepository.php
+│   │   └── Service/
+│   │       ├── ExcelParser.php          ← PhpSpreadsheet → rows + columns (xlsx + xls)
+│   │       └── CacheService.php         ← Redis: status + schema cache
+│   ├── tests/
+│   │   ├── bootstrap.php                ← cache:clear → schema:drop → schema:create
+│   │   ├── Support/
+│   │   │   └── FakeS3Client.php         ← hand-rolled S3 fake (PHPUnit 13 совместимый)
+│   │   ├── Fixtures/
+│   │   │   ├── normal.xlsx / normal.xls
+│   │   │   ├── edge_cases.xlsx
+│   │   │   ├── headers_only.xlsx
+│   │   │   ├── empty_rows_only.xlsx
+│   │   │   ├── invalid.bin
+│   │   │   └── samples/                 ← реальные файлы для ручного теста (gitignored)
+│   │   ├── Unit/
+│   │   │   ├── Entity/MediaFileTest.php
+│   │   │   └── Enum/MediaFileStatusTest.php
+│   │   └── Integration/
+│   │       ├── Command/                 ← UploadFile, DeleteFile, RetryFile, ArchiveFile
+│   │       ├── Query/                   ← GetFileDetail
+│   │       └── MessageHandler/          ← FileUploadedHandler
+│   └── rules/
+│       ├── QA.md                        ← соглашения по тестированию
+│       └── QAList.md                    ← список сценариев и покрытие
 └── vue/
-    ├── Dockerfile
-    ├── src/
-    │   ├── views/
-    │   │   ├── DashboardView.vue
-    │   │   ├── TableView.vue
-    │   │   └── ChatView.vue
-    │   ├── components/
-    │   │   ├── FileUpload.vue
-    │   │   ├── DataTable.vue             ← динамические колонки из /api/schema
-    │   │   └── ChatWindow.vue
-    │   ├── stores/
-    │   │   ├── files.ts
-    │   │   ├── schema.ts                 ← колонки файлов
-    │   │   └── chat.ts
-    │   └── api/
-    │       └── client.ts
-    └── vite.config.ts
+    └── src/
+        ├── views/
+        ├── components/
+        ├── stores/
+        └── api/
 ```
 
 ---
@@ -412,44 +423,59 @@ docker compose up -d --build
 
 ---
 
-### Этап 3 — Загрузка файлов
+### Этап 3 — Загрузка файлов, CRUD, фронт ✅
 
-**Результат:** Excel загружается → S3 → строки в БД → дубли отклоняются → статус в Redis
+**Завершён:** 2026-04-05
 
-**Что уже установлено:** `league/flysystem-aws-s3-v3`, `league/flysystem-bundle`, `phpoffice/phpspreadsheet`, `predis/predis`, `symfony/messenger`, `symfony/amqp-messenger`
+**Результат:** Excel загружается → S3 → строки в БД → дубли отклоняются → статус в Redis → Vue отображает
 
-#### Бэкенд
+**Архитектура:** CQRS — Application/Command (UploadFile, DeleteFile, RetryFile, ArchiveFile) + Application/Query (GetFileDetail)
 
-- [ ] Flysystem — конфиг Яндекс S3 в `config/packages/flysystem.yaml`
-- [ ] `CacheService` — обёртка над Redis (`predis`): `getFileStatus`, `setFileStatus`, `invalidateDashboard`
-- [ ] `POST /api/files` (ApiResource) — multipart, MD5 дедупликация, upload S3, INSERT MediaFile, SET Redis, publish `FileUploadedMessage`
-- [ ] `GET /api/files` — список файлов с колонками
-- [ ] `GET /api/files/{id}/status` — читает из Redis (`file:status:{id}`)
-- [ ] `GET /api/schema` — колонки всех ACTIVE файлов по командам, кэш `schema:columns`
-- [ ] `ExcelParser` — PhpSpreadsheet → `array<string, mixed>[]` строки + `string[]` колонки
-- [ ] `FileUploadedMessage` + `FileUploadedHandler`:
-  - скачать из S3
-  - `ExcelParser` → строки + колонки
-  - batch INSERT `MediaRow` (пачки по 100)
-  - `MediaFile::setColumns()`, `MediaFile::markAsProcessing()` → `markAsActive()`
-  - SET Redis статус, DEL `schema:columns`, `dashboard:totals`
-  - publish `EmbedFileMessage`
+- [x] `CacheService` — Redis: `getFileStatus`, `setFileStatus`, `invalidateSchema`
+- [x] `ExcelParser` — PhpSpreadsheet → `array<string, mixed>[]` строки + `string[]` колонки (xlsx + xls)
+- [x] `POST /api/files` → `UploadFileHandler` — multipart, MD5 дедупликация, upload S3, INSERT MediaFile, publish `FileUploadedMessage`
+- [x] `DELETE /api/files/{id}` → `DeleteFileHandler` — удаление из S3 + БД + Redis
+- [x] `POST /api/files/{id}/retry` → `RetryFileHandler` — повторная обработка FAILED файлов
+- [x] `PATCH /api/files/{id}/archive` → `ArchiveFileHandler` — архивирование ACTIVE файлов
+- [x] `GET /api/files/{id}` → `GetFileDetailHandler` — детали файла + cursor-пагинация строк
+- [x] `GET /api/schema` → `SchemaController` — колонки ACTIVE файлов, кэш Redis
+- [x] `FileUploadedHandler` — скачать S3 → ExcelParser → batch INSERT MediaRow → markAsActive → publish EmbedFileMessage
+- [x] Vue: загрузка файлов, список, polling статуса, таблица строк
 
-#### Фронт
-
-- [ ] Vue: `FileUpload.vue` — drag & drop, polling `/api/files/{id}/status` каждые 2с
-- [ ] Vue: список файлов с колонками и статусом
-
-#### Redis ключи этапа
+#### Redis ключи
 
 | Ключ | TTL | Значение |
 |---|---|---|
 | `file:status:{id}` | до инвалидации | строка статуса |
-| `schema:columns` | до нового файла | JSON колонки по командам |
+| `schema:columns` | до нового файла | JSON колонки |
 
 ---
 
-### Этап 4 — Эмбеддинги и векторный поиск (~1 день)
+### Этап 4 — Тесты ✅
+
+**Завершён:** 2026-04-05
+
+**Результат:** 60 тестов, все зелёные. PHPUnit 13, KernelTestCase для интеграционных.
+
+- [x] Bootstrap: `cache:clear` → `schema:drop --full-database` → `schema:create`
+- [x] `FakeS3Client` — hand-rolled fake (extends S3Client, overrides `__call`), совместим с PHPUnit 13
+- [x] Unit: `MediaFileTest` (12), `MediaFileStatusTest` (2)
+- [x] Integration/Command: `UploadFileHandlerTest` (7), `DeleteFileHandlerTest` (5), `RetryFileHandlerTest` (5), `ArchiveFileHandlerTest` (2)
+- [x] Integration/Query: `GetFileDetailHandlerTest` (7)
+- [x] Integration/MessageHandler: `FileUploadedHandlerTest` (9)
+- [x] Fixtures: `normal.xlsx`, `normal.xls`, `edge_cases.xlsx`, `headers_only.xlsx`, `empty_rows_only.xlsx`, `invalid.bin`
+- [x] pgvector: устанавливается один раз как superuser; для новых контейнеров — `build/docker/postgres/init/extensions.sql`
+
+**Ключевые решения:**
+- `createStub()` для зависимостей без assertions; `createMock()` только с `expects()->once()`
+- `Envelope` final → всегда `->willReturn(new Envelope(new \stdClass()))`
+- `tests/Fixtures/samples/` в `.gitignore` — реальные тестовые файлы не в VCS
+
+Список сценариев и покрытие — в [symfony/rules/QAList.md](symfony/rules/QAList.md).
+
+---
+
+### Этап 5 — Эмбеддинги и векторный поиск (~1 день)
 
 **Результат:** строки проиндексированы, similarity search возвращает релевантные результаты
 
@@ -470,7 +496,7 @@ LIMIT 20
 
 ---
 
-### Этап 5 — RAG чат с SSE стримингом (~1.5 дня)
+### Этап 6 — RAG чат с SSE стримингом (~1.5 дня)
 
 **Результат:** пишешь вопрос → получаешь стримящийся ответ на основе данных медиапланов
 
@@ -503,7 +529,7 @@ return new StreamedResponse(function() use ($context, $question) {
 
 ---
 
-### Этап 6 — Таблица и дашборд (~1 день)
+### Этап 7 — Таблица и дашборд (~1 день)
 
 **Результат:** полноценный UI — обзор, таблица с фильтрами, чат. MVP готов
 
