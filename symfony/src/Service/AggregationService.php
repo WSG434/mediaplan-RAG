@@ -6,7 +6,7 @@ namespace App\Service;
 
 use Doctrine\DBAL\Connection;
 
-final class AggregationService
+final class AggregationService implements AggregationServiceInterface
 {
     private const array ALLOWED_AGGREGATIONS = ['SUM', 'AVG', 'COUNT', 'MIN', 'MAX'];
 

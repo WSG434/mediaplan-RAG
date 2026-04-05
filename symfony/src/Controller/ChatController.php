@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
-use App\Repository\MediaFileRepository;
+use App\Repository\MediaFileRepositoryInterface;
 use App\Service\ChatToolsService;
 use App\Service\ContextBuilder;
 use App\Service\InputGuardService;
@@ -28,7 +28,7 @@ final class ChatController extends AbstractController
     public function __construct(
         private readonly RagService $rag,
         private readonly ContextBuilder $context,
-        private readonly MediaFileRepository $fileRepo,
+        private readonly MediaFileRepositoryInterface $fileRepo,
         private readonly ChatToolsService $tools,
         private readonly InputGuardService $inputGuard,
         private readonly OutputGuardService $outputGuard,

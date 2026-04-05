@@ -9,7 +9,7 @@ use App\Enum\MediaFileStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
-final class MediaFileRepository extends ServiceEntityRepository
+final class MediaFileRepository extends ServiceEntityRepository implements MediaFileRepositoryInterface
 {
     public function __construct(ManagerRegistry $registry)
     {

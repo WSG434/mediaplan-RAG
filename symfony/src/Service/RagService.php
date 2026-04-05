@@ -6,7 +6,7 @@ namespace App\Service;
 
 use Doctrine\DBAL\Connection;
 
-final class RagService
+final class RagService implements RagServiceInterface
 {
     private const int TOP_K = 20;
 

@@ -15,8 +15,8 @@ final class InputGuardService
     private const array INJECTION_PATTERNS = [
         '/ignore\s+(previous|all|prior|the\s+above)\s+(instructions?|prompts?|context|rules?)/iu',
         '/forget\s+(everything|all|previous|instructions?|above)/iu',
-        '/you\s+are\s+now\s+(a\s+)?(new\s+|different\s+)?(ai|assistant|bot|gpt|llm|system)/iu',
-        '/act\s+as\s+(a\s+)?(different|new|unrestricted|unfiltered|jailbroken)/iu',
+        '/you\s+are\s+now\s+(?:an?\s+)?(new\s+|different\s+)?(ai|assistant|bot|gpt|llm|system)/iu',
+        '/act\s+as\s+(?:an?\s+)?(different|new|unrestricted|unfiltered|jailbroken)/iu',
         '/\[\s*system\s*\]/iu',
         '/\bdan\s+mode\b/iu',
         '/disregard\s+(your\s+)?(previous|prior|all)\s+(instructions?|training|guidelines?)/iu',

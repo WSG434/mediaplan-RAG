@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace App\Service;
 
-use App\Repository\MediaFileRepository;
+use App\Repository\MediaFileRepositoryInterface;
 
 final class ChatToolsService
 {
     public function __construct(
-        private readonly RagService $rag,
-        private readonly AggregationService $aggregation,
-        private readonly MediaFileRepository $fileRepo,
+        private readonly RagServiceInterface $rag,
+        private readonly AggregationServiceInterface $aggregation,
+        private readonly MediaFileRepositoryInterface $fileRepo,
         private readonly PiiMaskingService $pii,
     ) {}
 

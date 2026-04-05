@@ -20,6 +20,11 @@ final class PiiMaskingService
 
         // Passport RU: 4 digits, mandatory space, 6 digits
         '[PASSPORT]' => '/\b\d{4} \d{6}\b/',
+
+        // Full name RU (ФИО): requires patronymic ending (-ович/-евич/-овна/-евна)
+        // Matches: Иванов Иван Иванович | Петрова Мария Сергеевна
+        // Does NOT match: Сбер Банк Онлайн | Красная Площадь Москва
+        '[NAME]'     => '/\b[А-ЯЁ][а-яё]{1,}\s[А-ЯЁ][а-яё]{1,}\s[А-ЯЁ][а-яё]+(?:ович|евич|овна|евна|ична|ич)\b/u',
     ];
 
     public function mask(string $text): string
