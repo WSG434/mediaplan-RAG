@@ -56,4 +56,24 @@ class CacheService
     {
         $this->redis->del('dashboard:totals');
     }
+
+    /** @return array<int, array{data: array<string, mixed>, score: float}>|null */
+    public function getRagResult(string $key): ?array
+    {
+        $value = $this->redis->get($key);
+        if (!is_string($value)) {
+            return null;
+        }
+
+        /** @var array<int, array{data: array<string, mixed>, score: float}> $decoded */
+        $decoded = json_decode($value, true);
+
+        return $decoded;
+    }
+
+    /** @param array<int, array{data: array<string, mixed>, score: float}> $rows */
+    public function setRagResult(string $key, array $rows): void
+    {
+        $this->redis->setex($key, 600, json_encode($rows));
+    }
 }

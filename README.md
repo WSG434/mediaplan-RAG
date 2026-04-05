@@ -61,7 +61,7 @@ docker compose up -d --build
 | 2 | Схема БД — Entity, миграции, pgvector | ✅ Готово |
 | 3 | Загрузка файлов — S3, парсинг Excel, CRUD, Redis, Vue | ✅ Готово |
 | 4 | Тесты — PHPUnit, 60 тестов, интеграционные + unit | ✅ Готово |
-| 5 | Эмбеддинги — OpenAI, pgvector HNSW, similarity search | 🔲 |
+| 5 | Эмбеддинги — OpenAI, pgvector HNSW, similarity search | ✅ Готово |
 | 6 | RAG чат — SSE стриминг, ContextBuilder, карточки | 🔲 |
 | 7 | Таблица и дашборд — GraphQL, фильтры, Chart.js | 🔲 |
 
@@ -75,7 +75,8 @@ docker compose up -d --build
 - Загрузка xlsx/xls → S3 → парсинг → строки в БД → статус в Redis
 - CRUD: retry, archive, delete с очисткой S3
 - Vue: таблица файлов, polling статусов, модалка со строками и пагинацией
-- 60 тестов, все зелёные
+- Эмбеддинги строк через OpenAI → pgvector, similarity search
+- 71 тест, все зелёные
 
 **API:**
 ```
@@ -87,15 +88,7 @@ POST   /api/files/{id}/retry   — повторная обработка (FAILED
 POST   /api/files/{id}/archive — архивирование (ACTIVE)
 DELETE /api/files/{id}         — удаление + S3
 GET    /api/schema             — колонки всех ACTIVE файлов по командам
+POST   /api/rag/query          — векторный поиск: TOP-20 строк по cosine similarity
 ```
 
-**Ключевые детали реализации:**
-- `MediaRow.vector` — колонка `vector(1536)` в БД, **пустая** (заполняется в Этапе 5)
-- `EmbedFileHandler` — заглушка, dispatch уже происходит после парсинга файла
-- pgvector установлен; HNSW индекс создан (partial, только где `vector IS NOT NULL`)
-
-**Следующий этап (5) — Эмбеддинги:**
-1. `EmbeddingClient` — POST OpenAI `/embeddings`, батчи по 20
-2. `EmbedFileHandler` — строки файла → текст → вектор → `UPDATE media_rows SET vector = $v`
-3. `RagService` — embed вопроса → SELECT TOP-20 по cosine similarity (`<=>`)
-4. Новый endpoint `POST /api/rag/query`
+**Следующий этап (6) — RAG чат с SSE стримингом.**

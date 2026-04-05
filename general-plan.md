@@ -293,7 +293,8 @@ GET /api/schema → объединённые колонки всех актив�
 │   │   │       └── GetFileDetail/       ← GetFileDetailQuery, GetFileDetailHandler, FileDetailDto
 │   │   ├── Controller/
 │   │   │   ├── FileController.php       ← REST endpoints /api/files/*
-│   │   │   └── SchemaController.php     ← GET /api/schema
+│   │   │   ├── SchemaController.php     ← GET /api/schema
+│   │   │   └── RagController.php        ← POST /api/rag/query
 │   │   ├── Entity/
 │   │   │   ├── MediaFile.php            ← богатая модель, доменные методы
 │   │   │   └── MediaRow.php
@@ -303,12 +304,16 @@ GET /api/schema → объединённые колонки всех актив�
 │   │   │   ├── FileUploadedMessage.php
 │   │   │   └── EmbedFileMessage.php
 │   │   ├── MessageHandler/
-│   │   │   └── FileUploadedHandler.php  ← S3 → ExcelParser → batch INSERT → markAsActive
+│   │   │   ├── FileUploadedHandler.php  ← S3 → ExcelParser → batch INSERT → markAsActive
+│   │   │   └── EmbedFileHandler.php     ← строки → текст → embedBatch → vector → pgvector
 │   │   ├── Repository/
 │   │   │   └── MediaFileRepository.php
 │   │   └── Service/
 │   │       ├── ExcelParser.php          ← PhpSpreadsheet → rows + columns (xlsx + xls)
-│   │       └── CacheService.php         ← Redis: status + schema cache
+│   │       ├── CacheService.php         ← Redis: status + schema + rag кэш
+│   │       ├── EmbeddingClientInterface.php
+│   │       ├── EmbeddingClient.php      ← OpenAI /embeddings, батчи по 20
+│   │       └── RagService.php           ← embed вопроса → Redis → SELECT TOP-20 <=> cosine
 │   ├── tests/
 │   │   ├── bootstrap.php                ← cache:clear → schema:drop → schema:create
 │   │   ├── Support/
@@ -326,7 +331,8 @@ GET /api/schema → объединённые колонки всех актив�
 │   │   └── Integration/
 │   │       ├── Command/                 ← UploadFile, DeleteFile, RetryFile, ArchiveFile
 │   │       ├── Query/                   ← GetFileDetail
-│   │       └── MessageHandler/          ← FileUploadedHandler
+│   │       ├── MessageHandler/          ← FileUploadedHandler, EmbedFileHandler
+│   │       └── Service/                 ← RagServiceTest
 │   └── rules/
 │       ├── QA.md                        ← соглашения по тестированию
 │       └── QAList.md                    ← список сценариев и покрытие
@@ -475,13 +481,36 @@ docker compose up -d --build
 
 ---
 
-### Этап 5 — Эмбеддинги и векторный поиск (~1 день)
+### Этап 5 — Эмбеддинги и векторный поиск ✅
+
+**Завершён:** 2026-04-05
 
 **Результат:** строки проиндексированы, similarity search возвращает релевантные результаты
 
-- [ ] `EmbeddingClient` — OpenAI `/embeddings`, батчи по 20, retry on rate limit
-- [ ] `EmbedFileHandler` — consume `file.embed`, строки → текст → вектор → pgvector
-- [ ] `RagService` — embed вопроса → проверка Redis кэша → SELECT TOP-20 → SET кэш
+- [x] `EmbeddingClient` — OpenAI `/embeddings`, батчи по 20, lazy OpenAI client init
+- [x] `EmbedFileHandler` — consume `file.embed`, строки → текст → вектор → pgvector
+- [x] `RagService` — embed вопроса → проверка Redis кэша (TTL 10 мин) → SELECT TOP-20 → SET кэш
+- [x] `POST /api/rag/query` — векторный поиск: question + ?team → TOP-20 rows с score
+- [x] `CacheService::getRagResult/setRagResult` — ключ `rag:{md5(question|team)}`
+
+#### Формат текста строки для эмбеддинга
+
+```
+channel: TikTok | campaign: Summer2024 | budget: 50000 | impressions: 1200000 | cpm: 41.67
+```
+
+#### SQL similarity query
+
+```sql
+SELECT r.data, 1 - (r.vector <=> :vector::vector) AS score
+FROM media_rows r
+JOIN media_files f ON f.id = r.file_id
+WHERE r.vector IS NOT NULL
+  AND f.status = 'active'
+  AND (:team::text IS NULL OR f.team = :team)
+ORDER BY r.vector <=> :vector::vector
+LIMIT 20
+```
 
 ```sql
 SELECT r.data, 1 - (r.vector <=> $1::vector) AS score

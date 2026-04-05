@@ -154,6 +154,48 @@ paths:
                 Digital: [channel, campaign, budget, cpm, ctr]
                 Offline: [media_type, carrier, city, grp, reach]
 
+  /api/rag/query:
+    post:
+      tags: [chat]
+      summary: Векторный поиск по строкам медиапланов
+      description: Embed вопроса → TOP-20 строк по cosine similarity. Redis кэш 10 мин.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question:
+                  type: string
+                  example: Какой канал имеет лучший CPM?
+                team:
+                  type: string
+                  example: Digital
+      responses:
+        '200':
+          description: Найденные строки с оценкой схожести
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        data:
+                          type: object
+                          additionalProperties: true
+                        score:
+                          type: number
+                          format: float
+                          example: 0.9134
+        '422':
+          description: question не передан
+
   /api/chat:
     post:
       tags: [chat]

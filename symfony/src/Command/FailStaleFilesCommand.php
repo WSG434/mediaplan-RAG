@@ -16,7 +16,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 #[AsCommand(name: 'app:files:fail-stale', description: 'Mark stuck queued files as failed')]
 final class FailStaleFilesCommand extends Command
 {
-    private const STALE_AFTER_MINUTES = 15;
+    private const int STALE_AFTER_MINUTES = 15;
 
     public function __construct(
         private readonly EntityManagerInterface $em,
