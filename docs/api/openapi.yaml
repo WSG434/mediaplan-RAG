@@ -2,10 +2,7 @@ openapi: 3.1.0
 info:
   title: Phoenix Mediaplan RAG API
   version: 1.0.0
-  description: |
-    REST API для загрузки медиапланов и RAG-чата.
-    Таблицы и дашборд используют GraphQL (/api/graphql).
-    OpenAPI spec автоматически генерируется API Platform на /api/docs.json.
+  description: REST API для загрузки медиапланов, просмотра данных и RAG-чата.
 
 servers:
   - url: http://localhost:8090
@@ -14,16 +11,21 @@ servers:
 tags:
   - name: files
     description: Загрузка и управление файлами медиапланов
+  - name: data
+    description: Строки и схема данных
+  - name: dashboard
+    description: Агрегаты для дашборда
   - name: chat
     description: RAG-чат с SSE стримингом
-  - name: schema
-    description: Схема колонок активных файлов
 
 paths:
+
+  # ── Files ──────────────────────────────────────────────────────────────────
+
   /api/files:
     post:
       tags: [files]
-      summary: Загрузить Excel файл
+      summary: Загрузить файл (xlsx / xls / csv)
       requestBody:
         required: true
         content:
@@ -35,7 +37,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                team:
+                project:
                   type: string
                   example: Digital
       responses:
@@ -52,7 +54,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Невалидный файл
+          description: Невалидный файл или формат не поддерживается
           content:
             application/json:
               schema:
@@ -60,16 +62,7 @@ paths:
 
     get:
       tags: [files]
-      summary: Список файлов
-      parameters:
-        - name: team
-          in: query
-          schema:
-            type: string
-        - name: status
-          in: query
-          schema:
-            $ref: '#/components/schemas/FileStatus'
+      summary: Список всех файлов
       responses:
         '200':
           description: OK
@@ -80,51 +73,49 @@ paths:
                 items:
                   $ref: '#/components/schemas/FileItem'
 
-  /api/files/{id}/status:
+  /api/files/{id}:
     get:
       tags: [files]
-      summary: Статус обработки файла (из Redis, ~1ms)
+      summary: Детали файла (с cursor-пагинацией строк)
       parameters:
-        - name: id
-          in: path
-          required: true
+        - $ref: '#/components/parameters/FileId'
+        - name: cursor
+          in: query
           schema:
             type: integer
+          description: ID последней полученной строки (cursor-пагинация)
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  id:
-                    type: integer
-                  status:
-                    $ref: '#/components/schemas/FileStatus'
+                $ref: '#/components/schemas/FileDetail'
         '404':
           description: Файл не найден
 
-  /api/files/{id}:
+    delete:
+      tags: [files]
+      summary: Удалить файл (из БД и S3)
+      parameters:
+        - $ref: '#/components/parameters/FileId'
+      responses:
+        '204':
+          description: Удалён
+        '404':
+          description: Файл не найден
+
+  /api/files/{id}/archive:
     patch:
       tags: [files]
-      summary: Архивировать файл
+      summary: Архивировать активный файл
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      requestBody:
-        required: true
-        content:
-          application/merge-patch+json:
-            schema:
-              type: object
-              properties:
-                status:
-                  type: string
-                  enum: [archived]
+        - $ref: '#/components/parameters/FileId'
       responses:
         '200':
           description: OK
@@ -135,10 +126,40 @@ paths:
         '404':
           description: Файл не найден
 
+  /api/files/{id}/restore:
+    post:
+      tags: [files]
+      summary: Восстановить файл из архива
+      parameters:
+        - $ref: '#/components/parameters/FileId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileItem'
+        '404':
+          description: Файл не найден
+
+  /api/files/{id}/retry:
+    post:
+      tags: [files]
+      summary: Повторить обработку файла со статусом failed
+      parameters:
+        - $ref: '#/components/parameters/FileId'
+      responses:
+        '202':
+          description: Отправлен на повторную обработку
+        '404':
+          description: Файл не найден
+
+  # ── Data ───────────────────────────────────────────────────────────────────
+
   /api/schema:
     get:
-      tags: [schema]
-      summary: Объединённые колонки всех активных файлов по командам (из Redis)
+      tags: [data]
+      summary: Объединённые колонки всех активных файлов (Redis кэш)
       responses:
         '200':
           description: OK
@@ -154,11 +175,179 @@ paths:
                 Digital: [channel, campaign, budget, cpm, ctr]
                 Offline: [media_type, carrier, city, grp, reach]
 
+  /api/rows:
+    get:
+      tags: [data]
+      summary: Строки медиапланов с фильтрацией, сортировкой и пагинацией
+      parameters:
+        - name: team
+          in: query
+          schema:
+            type: string
+          description: Фильтр по проекту
+        - name: search
+          in: query
+          schema:
+            type: string
+          description: Полнотекстовый поиск по всем полям (поддерживает кириллицу)
+        - name: filters
+          in: query
+          schema:
+            type: string
+          description: |
+            JSON-массив фильтров по полям.
+            Текстовый: `[{"col":"Канал","val":"TikTok"}]`
+            Числовой: `[{"col":"Бюджет","min":10000,"max":50000}]`
+        - name: date_col
+          in: query
+          schema:
+            type: string
+          description: Колонка с датой для диапазонного фильтра
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: sort
+          in: query
+          schema:
+            type: string
+          description: 'Сортировка: `col1:desc,col2:asc`. Мета-колонки: `_file`, `_project`'
+          example: 'Бюджет:desc,_file:asc'
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                      description: Поля из data + `_id`, `_project`, `_file`
+                  has_more:
+                    type: boolean
+                  total:
+                    type: integer
+                    description: Общее число строк (из rows_count, без фильтров)
+                  filtered:
+                    type: boolean
+                    description: true если применён хотя бы один фильтр
+
+  /api/values:
+    get:
+      tags: [data]
+      summary: Уникальные значения колонки (для фильтра-дропдауна)
+      parameters:
+        - name: col
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Имя колонки
+        - name: team
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: До 200 уникальных значений, отсортированных
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  # ── Dashboard ──────────────────────────────────────────────────────────────
+
+  /api/dashboard:
+    get:
+      tags: [dashboard]
+      summary: Агрегаты для дашборда (Redis кэш)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  summary:
+                    type: object
+                    properties:
+                      total_files:
+                        type: integer
+                      total_rows:
+                        type: integer
+                      projects_count:
+                        type: integer
+                  by_project:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        project:
+                          type: string
+                          nullable: true
+                        rows:
+                          type: integer
+
+  # ── Chat ───────────────────────────────────────────────────────────────────
+
+  /api/chat:
+    post:
+      tags: [chat]
+      summary: RAG-чат с agentic tool loop и SSE стримингом
+      description: |
+        Вопрос проходит через `InputGuardService` (max 2000 символов, защита от prompt injection).
+
+        **Agentic loop (до 3 раундов):** LLM выбирает инструмент → выполняется → результат добавляется в контекст.
+        Доступные инструменты: `search_content` (RAG similarity search), `get_files_metadata`, `aggregate_data` (SUM/AVG/COUNT/MIN/MAX).
+
+        Ответ буферизуется полностью, проходит через `OutputGuardService` (валидация JSON схемы + PII masking),
+        затем отправляется одним SSE-событием.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: SSE stream — одно событие с полным ответом, затем [DONE]
+          content:
+            text/event-stream:
+              example: |
+                data: {"text": "{\"answer\":\"TikTok показал лучший CPM — 43 ₽\",\"metrics\":[...],\"recommendation\":\"...\",\"sources\":[42,87]}"}
+
+                data: [DONE]
+        '422':
+          description: Невалидный запрос (слишком длинный вопрос или prompt injection)
+
   /api/rag/query:
     post:
       tags: [chat]
-      summary: Векторный поиск по строкам медиапланов
-      description: Embed вопроса → TOP-20 строк по cosine similarity. Redis кэш 10 мин.
+      summary: Прямой векторный поиск (без LLM)
       requestBody:
         required: true
         content:
@@ -169,13 +358,11 @@ paths:
               properties:
                 question:
                   type: string
-                  example: Какой канал имеет лучший CPM?
                 team:
                   type: string
-                  example: Digital
       responses:
         '200':
-          description: Найденные строки с оценкой схожести
+          description: TOP-20 строк по cosine similarity (Redis кэш 10 мин)
           content:
             application/json:
               schema:
@@ -191,51 +378,21 @@ paths:
                           additionalProperties: true
                         score:
                           type: number
-                          format: float
                           example: 0.9134
-        '422':
-          description: question не передан
-
-  /api/chat:
-    post:
-      tags: [chat]
-      summary: RAG-чат с agentic tool loop и SSE стримингом
-      description: |
-        Вопрос проходит через InputGuardService (max 2000 символов, защита от prompt injection).
-
-        **Agentic loop (до 3 раундов):** LLM выбирает инструмент → выполняется → результат добавляется в контекст → повтор при необходимости.
-        Доступные инструменты: `search_content` (RAG similarity search), `get_files_metadata` (список файлов), `aggregate_data` (SUM/AVG/COUNT/MIN/MAX).
-
-        Если LLM не вызвал инструмент — fallback на прямой RAG-запрос.
-
-        Возвращает `text/event-stream`. Единственный чанк с полным ответом: `data: {"text": "..."}`.
-        Последнее событие: `data: [DONE]` — после него парсить JSON из накопленного текста.
-        Ответ проходит через OutputGuardService: валидация JSON схемы + PII masking.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ChatRequest'
-      responses:
-        '200':
-          description: SSE stream
-          content:
-            text/event-stream:
-              schema:
-                type: string
-              example: |
-                data: {"text": "За последние три месяца"}
-                data: {"text": " лучший CPM показал TikTok — 43 ₽"}
-                data: [DONE]
-        '422':
-          description: Невалидный запрос
 
 components:
+  parameters:
+    FileId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+
   schemas:
     FileStatus:
       type: string
-      enum: [pending, parsed, indexing, ready, archived, error]
+      enum: [queued, processing, active, archived, failed]
 
     FileAccepted:
       type: object
@@ -254,22 +411,41 @@ components:
         name:
           type: string
           example: team1_digital.xlsx
-        team:
+        project:
           type: string
+          nullable: true
           example: Digital
         status:
           $ref: '#/components/schemas/FileStatus'
         rows_count:
           type: integer
+          nullable: true
           example: 1200
         columns:
           type: array
+          nullable: true
           items:
             type: string
           example: [channel, campaign, budget, impressions, cpm, ctr]
         uploaded_at:
           type: string
           format: date-time
+
+    FileDetail:
+      allOf:
+        - $ref: '#/components/schemas/FileItem'
+        - type: object
+          properties:
+            rows:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+            next_cursor:
+              type: integer
+              nullable: true
+            has_more:
+              type: boolean
 
     ChatRequest:
       type: object
@@ -279,21 +455,21 @@ components:
           type: string
           maxLength: 2000
           example: Какой канал показал лучший CPM за последний квартал?
-        teams:
+        projects:
           type: array
           items:
             type: string
-          description: Фильтр по командам (OR). Пусто = все команды.
+          description: Фильтр по проектам (OR). Пусто = все проекты.
           example: [Digital, Offline]
         fileIds:
           type: array
           items:
             type: integer
-          description: Фильтр по конкретным файлам. Приоритет над teams.
+          description: Фильтр по конкретным файлам. Приоритет над projects.
           example: [1, 3]
 
     ChatFinalResponse:
-      description: JSON, накопленный из SSE chunks после [DONE]
+      description: JSON внутри SSE-события data.text (после парсинга)
       type: object
       properties:
         answer:

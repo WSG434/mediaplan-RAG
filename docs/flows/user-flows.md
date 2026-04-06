@@ -22,15 +22,15 @@ sequenceDiagram
         PHP-->>Vue: 409 Conflict
     end
     PHP->>S3: upload xlsx
-    PHP->>PHP: INSERT media_files (status=pending)
-    PHP->>Redis: SET file:status:{id} = pending
+    PHP->>PHP: INSERT media_files (status=queued)
+    PHP->>Redis: SET file:status:{id} = queued
     PHP->>Rabbit: publish file.uploaded {fileId}
     PHP-->>Vue: 202 Accepted {id}
 
     loop polling каждые 2с
         Vue->>PHP: GET /api/files/{id}/status
         PHP->>Redis: GET file:status:{id}
-        Redis-->>PHP: pending / parsed / ready
+        Redis-->>PHP: queued / parsed / active
         PHP-->>Vue: {status}
     end
 
@@ -49,10 +49,10 @@ sequenceDiagram
         OpenAI-->>Worker: vectors[1536]
         Worker->>PHP: INSERT embeddings
     end
-    Worker->>PHP: UPDATE media_files (status=ready)
-    Worker->>Redis: SET file:status:{id} = ready
+    Worker->>PHP: UPDATE media_files (status=active)
+    Worker->>Redis: SET file:status:{id} = active
 
-    Vue-->>User: статус = ready, файл активен
+    Vue-->>User: статус = active, файл активен
 ```
 
 ---

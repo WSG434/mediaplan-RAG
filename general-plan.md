@@ -6,7 +6,7 @@
 |---|---|
 | Фронтенд | Vue 3 + Vite + Pinia |
 | Бэкенд | Symfony 8 + API Platform 4 |
-| API | REST (OpenAPI 3.x auto) + GraphQL (для дашборда/таблиц) |
+| API | REST |
 | Async | Symfony Messenger + RabbitMQ |
 | БД | PostgreSQL 18 + pgvector (vector(1536)) |
 | Очередь | RabbitMQ |
@@ -15,19 +15,6 @@
 | Эмбеддинги | OpenAI text-embedding-3-small |
 | LLM | OpenAI gpt-4o-mini (SSE streaming) |
 | Деплой | Docker Compose (`build/docker-compose.yml`) |
-
-### REST vs GraphQL — разделение ответственности
-
-| Эндпоинт | Протокол | Почему |
-|---|---|---|
-| `POST /api/files` | REST | multipart upload, нет в GraphQL |
-| `GET /api/files/{id}/status` | REST | polling, простота |
-| `POST /api/chat` | REST (SSE) | streaming — subscriptions GraphQL сложнее |
-| Dashboard, таблица с фильтрами | **GraphQL** | фронт сам выбирает поля, гибкие фильтры |
-| `GET /api/schema` | REST | простой кэшируемый запрос |
-
-API Platform 4 генерирует оба протокола из одних Entity-атрибутов.  
-GraphQL включается через `api_platform.graphql.enabled: true`.
 
 ---
 
@@ -167,7 +154,7 @@ CREATE TABLE media_files (
     s3_key      TEXT         NOT NULL,
     md5_hash    VARCHAR(32)  NOT NULL UNIQUE,
     status      VARCHAR(20)  NOT NULL DEFAULT 'queued',
-    team        TEXT,
+    project     TEXT,
     columns            JSONB,
     uploaded_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     rows_count         INT,
@@ -290,12 +277,15 @@ GET /api/schema → объединённые колонки всех актив�
 │   │   │   │   ├── UploadFile/          ← UploadFileCommand, UploadFileHandler, DuplicateFileException
 │   │   │   │   ├── DeleteFile/          ← DeleteFileCommand, DeleteFileHandler
 │   │   │   │   ├── RetryFile/           ← RetryFileCommand, RetryFileHandler
-│   │   │   │   └── ArchiveFile/         ← ArchiveFileCommand, ArchiveFileHandler
+│   │   │   │   ├── ArchiveFile/         ← ArchiveFileCommand, ArchiveFileHandler
+│   │   │   │   └── RestoreFile/         ← RestoreFileCommand, RestoreFileHandler
 │   │   │   └── Query/
 │   │   │       └── GetFileDetail/       ← GetFileDetailQuery, GetFileDetailHandler, FileDetailDto
 │   │   ├── Controller/
 │   │   │   ├── FileController.php       ← REST endpoints /api/files/*
 │   │   │   ├── SchemaController.php     ← GET /api/schema
+│   │   │   ├── RowsController.php       ← GET /api/rows, GET /api/values
+│   │   │   ├── DashboardController.php  ← GET /api/dashboard
 │   │   │   ├── RagController.php        ← POST /api/rag/query
 │   │   │   └── ChatController.php       ← POST /api/chat (agentic loop + SSE)
 │   │   ├── Entity/
@@ -313,6 +303,8 @@ GET /api/schema → объединённые колонки всех актив�
 │   │   │   ├── MediaFileRepository.php
 │   │   │   ├── MediaFileRepositoryInterface.php
 │   │   │   └── MediaRowRepository.php
+│   │   ├── Doctrine/
+│   │   │   └── Type/JsonUnicodeType.php ← переопределяет json тип, JSON_UNESCAPED_UNICODE
 │   │   └── Service/
 │   │       ├── ExcelParser.php          ← PhpSpreadsheet → rows + columns (xlsx + xls)
 │   │       ├── CacheService.php         ← Redis: status + schema + rag кэш
@@ -565,32 +557,22 @@ LIMIT 20
 
 ---
 
-### Этап 7 — Таблица и дашборд (~1 день)
+### Этап 7 — Таблица и дашборд ✅
+
+**Завершён:** 2026-04-06
 
 **Результат:** полноценный UI — обзор, таблица с фильтрами, чат. MVP готов
 
-#### Подготовка (перед стартом этапа)
-
-```bash
-docker exec phoenix-php-fpm composer require symfony/twig-bundle symfony/asset
-```
-
-В `config/packages/api_platform.yaml` включить:
-```yaml
-enable_swagger_ui: true
-docs_formats:
-    jsonopenapi: ['application/vnd.openapi+json']
-    json: ['application/json']
-    html: ['text/html']
-```
-
-#### Задачи
-
-- [ ] GraphQL: запросы для `MediaRow` с фильтрами team/status/period и cursor-пагинацией
-- [ ] GraphQL: агрегаты для дашборда (KPI по командам)
-- [ ] Vue: `DataTable.vue` — колонки из API (`/api/schema`), динамические фильтры, горизонтальный скролл
-- [ ] Vue: `DashboardView.vue` — KPI-карточки + бар-чарт (Chart.js)
-- [ ] `GET /api/dashboard` (REST) — агрегаты по командам, кэш Redis `dashboard:totals`
+- [x] `GET /api/rows` — строки с пагинацией (infinite scroll), сортировкой, поиском, фильтрами
+- [x] `GET /api/values` — уникальные значения колонки для фильтров-дропдаунов
+- [x] `GET /api/dashboard` — агрегаты по командам, Redis кэш `dashboard:totals`
+- [x] `POST /api/files/{id}/restore` — восстановление файла из архива
+- [x] `RowsController` — поиск Cyrillic через `translate()` (C locale не поддерживает ILIKE для кириллицы)
+- [x] `AggregationService` — SUM/AVG/COUNT/MIN/MAX по JSON-колонке, groupBy project/file
+- [x] `JsonUnicodeType` — переопределяет встроенный Doctrine `json` тип, хранит UTF-8 без `\uXXXX` экранирования
+- [x] Vue: `TableView.vue` — колонки из `/api/schema`, поиск, фильтры (текст + диапазон чисел), пресеты в localStorage, сортировка, горизонтальный скролл
+- [x] Vue: `DashboardView.vue` — KPI-карточки + бар-чарт (Chart.js), восстановление из архива
+- [x] Vue: `SearchableSelect.vue` — компонент выбора с поиском для пикера колонок
 
 ---
 

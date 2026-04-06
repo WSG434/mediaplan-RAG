@@ -4,12 +4,12 @@
 erDiagram
     media_files {
         bigserial id PK
-        varchar(255) name
-        varchar(500) s3_key
+        text name
+        text s3_key
         varchar(32) md5_hash "UNIQUE"
         varchar(20) status "queued|processing|active|archived|failed"
-        varchar(100) team
-        jsonb columns "['channel','budget','cpm',...]"
+        text project
+        json columns "['channel','budget','cpm',...]"
         timestamptz uploaded_at
         int rows_count
         int success_rows_count
@@ -20,7 +20,7 @@ erDiagram
     media_rows {
         bigserial id PK
         bigint file_id FK
-        jsonb data "{channel: 'TikTok', budget: 95000, ...}"
+        json data "{channel: 'TikTok', budget: 95000, ...}"
         vector_1536 vector "HNSW cosine index, nullable"
         timestamptz created_at
     }
