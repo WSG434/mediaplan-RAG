@@ -176,79 +176,6 @@ CREATE INDEX idx_media_rows_vector ON media_rows USING hnsw (vector vector_cosin
 
 ---
 
-## Пагинация
-
-Используем cursor-based вместо OFFSET — работает одинаково быстро на любой странице.
-
-```sql
--- OFFSET — тормозит (читает все предыдущие строки)
-SELECT * FROM media_rows LIMIT 50 OFFSET 5000
-
--- cursor-based — прыгает по индексу сразу
-SELECT * FROM media_rows
-WHERE file_id = $1
-  AND id > $last_cursor
-ORDER BY id
-LIMIT 50
-```
-
-Ответ API:
-
-```json
-{
-  "data": [ ...50 строк... ],
-  "meta": {
-    "next_cursor": 4872,
-    "has_more": true,
-    "total": 10000
-  }
-}
-```
-
-`total` берём из `media_files.rows_count` — не делаем `COUNT(*)` на каждый запрос.
-
----
-
-## Колонки на фронт
-
-Фронт не знает заранее структуру файла. Схема:
-
-```
-GET /api/files → список файлов, каждый содержит свои columns
-```
-
-```json
-{
-  "id": 1,
-  "name": "team1_digital.xlsx",
-  "team": "Digital",
-  "status": "ready",
-  "rows_count": 30,
-  "columns": ["channel", "campaign", "budget", "impressions", "cpm", "ctr", "status"]
-}
-```
-
-Vue получил файл → знает его колонки → строит заголовки таблицы динамически.  
-Данные строки: `row.data["channel"]`, `row.data["budget"]` и т.д.
-
-Для общей таблицы по всем файлам — отдельный endpoint:
-
-```
-GET /api/schema → объединённые колонки всех активных файлов по командам
-```
-
-```json
-{
-  "Digital":  ["channel", "campaign", "budget", "cpm", "ctr"],
-  "Offline":  ["media_type", "carrier", "city", "grp", "reach"],
-  "Brand":    ["platform", "blogger", "er", "likes", "reposts"]
-}
-```
-
-Результат кэшируется в Redis `schema:columns`, инвалидируется при загрузке нового файла.
-
----
-
 ## Структура проекта
 
 ```
@@ -349,36 +276,6 @@ GET /api/schema → объединённые колонки всех актив�
         ├── stores/
         └── api/
 ```
-
----
-
-## .env (шаблон)
-
-Актуальные шаблоны — в `env.md`. Хосты используют container_name контейнеров.
-
-```env
-# symfony/.env
-DATABASE_URL=postgresql://app:secret@phoenix-postgres:5432/phoenix?serverVersion=18&charset=utf8
-MESSENGER_TRANSPORT_DSN=amqp://guest:guest@phoenix-rabbitmq:5672/%2f/messages
-REDIS_URL=redis://phoenix-redis:6379
-DEFAULT_URI=http://localhost:8090
-
-OPENAI_API_KEY=sk-...
-OPENAI_EMBEDDING_MODEL=text-embedding-3-small
-OPENAI_CHAT_MODEL=gpt-4o-mini
-OPENAI_BASE_URL=https://api.openai.com/v1
-
-S3_ENDPOINT=https://storage.yandexcloud.net
-S3_KEY=your-access-key-id
-S3_SECRET=your-secret-access-key
-S3_BUCKET=phoenix
-S3_REGION=ru-central1
-
-CORS_ALLOW_ORIGIN=http://localhost:5173
-```
-
-> Переход на локальную LLM в будущем — только поменять `OPENAI_BASE_URL`,
-> `OPENAI_CHAT_MODEL`, `OPENAI_EMBEDDING_MODEL`. Код не трогать.
 
 ---
 
@@ -574,15 +471,3 @@ LIMIT 20
 - [x] Vue: `DashboardView.vue` — KPI-карточки + бар-чарт (Chart.js), восстановление из архива
 - [x] Vue: `SearchableSelect.vue` — компонент выбора с поиском для пикера колонок
 
----
-
-## После MVP
-
-| Задача | Зачем |
-|---|---|
-| Авторизация (JWT) | роли, команды, права на файлы |
-| Локальная LLM (Ollama) | данные не покидают сервер |
-| Версионирование файлов | история изменений медиапланов |
-| Kafka | замена RabbitMQ при высоких нагрузках |
-| Экспорт ответов | скачать аналитику в PDF/Excel |
-| GraphQL subscriptions | real-time обновления дашборда |

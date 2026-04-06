@@ -1,7 +1,7 @@
 # Phoenix — Mediaplan RAG
 
 Инструмент для анализа медиапланов через векторный поиск и LLM-чат.  
-Загружаешь Excel → задаёшь вопросы → получаешь аналитику с рекомендациями.
+Загружаешь Excel/CSV → задаёшь вопросы → получаешь аналитику с рекомендациями.
 
 ---
 
@@ -16,8 +16,6 @@ docker compose up -d --build
 | Сервис | URL |
 |---|---|
 | Приложение (Vue) | http://localhost:8090 |
-| API docs (Swagger) | http://localhost:8090/api/docs |
-| GraphQL Playground | http://localhost:8090/api/graphql |
 | RabbitMQ UI | http://localhost:15673 |
 
 ---
@@ -27,8 +25,8 @@ docker compose up -d --build
 | Слой | Технология |
 |---|---|
 | Фронтенд | Vue 3 + Vite + Pinia |
-| Бэкенд | Symfony 8 + API Platform 4 |
-| API | REST (OpenAPI 3.x) + GraphQL |
+| Бэкенд | Symfony 8 |
+| API | REST |
 | Async | Symfony Messenger + RabbitMQ |
 | БД | PostgreSQL 18 + pgvector |
 | Кэш | Redis |
@@ -39,17 +37,11 @@ docker compose up -d --build
 
 ## Документация
 
-### Архитектура и инфраструктура
 - [Общий план реализации](general-plan.md) — стек, флоу, этапы
-- [ERD — схема таблиц](docs/db/erd.md) — База данных
-
-### API
 - [OpenAPI spec](docs/api/openapi.yaml) — контракт REST эндпоинтов
-- GraphQL schema — генерируется автоматически API Platform, доступна на `/api/graphql`
-
-### Пользовательские сценарии
+- [ERD — схема таблиц](docs/db/erd.md)
 - [User flows](docs/flows/user-flows.md) — sequence diagrams: загрузка файла и RAG-чат
-- [Список тестируемых сценариев](symfony/rules/QAList.md) — сценарии, методы, статус покрытия
+- [Список тестируемых сценариев](symfony/rules/QAList.md)
 
 ---
 
@@ -57,47 +49,49 @@ docker compose up -d --build
 
 | Этап | Описание | Статус |
 |---|---|---|
-| 1 | Инфраструктура — Docker, Symfony skeleton, Vue skeleton | ✅ Готово |
-| 2 | Схема БД — Entity, миграции, pgvector | ✅ Готово |
-| 3 | Загрузка файлов — S3, парсинг Excel, CRUD, Redis, Vue | ✅ Готово |
-| 4 | Тесты — PHPUnit, интеграционные + unit | ✅ Готово |
-| 5 | Эмбеддинги — OpenAI, pgvector HNSW, similarity search | ✅ Готово |
-| 6 | RAG чат — agentic tool loop, SSE, guards, PII masking | ✅ Готово |
-| 7 | Таблица и дашборд — фильтры, Chart.js, cursor-пагинация | ✅ Готово |
-
-Детали каждого этапа — в [general-plan.md](general-plan.md).
+| 1 | Инфраструктура — Docker, Symfony skeleton, Vue skeleton | ✅ |
+| 2 | Схема БД — Entity, миграции, pgvector | ✅ |
+| 3 | Загрузка файлов — S3, парсинг Excel/CSV, CRUD, Redis, Vue | ✅ |
+| 4 | Тесты — PHPUnit, интеграционные + unit | ✅ |
+| 5 | Эмбеддинги — OpenAI, pgvector HNSW, similarity search | ✅ |
+| 6 | RAG чат — agentic tool loop, SSE, guards, PII masking | ✅ |
+| 7 | Таблица и дашборд — фильтры, сортировка, Chart.js | ✅ |
 
 ---
 
-## Текущее состояние
+## Что работает
 
-**Что работает сейчас:**
-- Загрузка xlsx/xls → S3 → парсинг → строки в БД → статус в Redis
-- CRUD: retry, archive, delete с очисткой S3
-- Vue: пароль-защита (localStorage), таблица файлов, polling статусов, модалка со строками и пагинацией
-- Эмбеддинги строк через OpenAI → pgvector, similarity search
-- RAG чат: agentic tool loop (до 3 раундов), карточки metrics/recommendation
+- Загрузка xlsx / xls / csv → S3 → парсинг → строки в БД → статус в Redis
+- CRUD файлов: retry, archive, restore, delete (с очисткой S3)
+- Дашборд: KPI-карточки + бар-чарт по проектам (Chart.js), Redis кэш
+- Таблица: динамические колонки из `/api/schema`, полнотекстовый поиск с кириллицей, фильтры (текст + числовой диапазон) с пресетами, сортировка, infinite scroll
+- Эмбеддинги строк через OpenAI → pgvector HNSW
+- RAG чат: agentic tool loop до 3 раундов, карточки metrics/recommendation, SSE стриминг
 - InputGuardService: max 2000 символов, защита от prompt injection
 - OutputGuardService: валидация JSON схемы + PII masking (email, телефон, паспорт, ФИО)
-- AggregationService: SUM/AVG/COUNT/MIN/MAX по колонкам media_rows с groupBy
-- Dashboard: KPI-карточки + бар-чарт Chart.js + `GET /api/dashboard` (Redis кэш)
-- TableView: динамические колонки из `/api/schema`, фильтр по командам, cursor-пагинация, горизонтальный скролл
-- 15 тест-файлов (unit: 58 тестов, integration: требует контейнеров)
+- AggregationService: SUM/AVG/COUNT/MIN/MAX по колонкам с groupBy project/file
+- Пароль-защита UI (localStorage)
+- 60+ тестов (unit + integration)
 
-**API:**
-```
-POST   /api/files              — загрузка файла
-GET    /api/files              — список файлов
-GET    /api/files/{id}         — детали + строки (cursor-пагинация)
-GET    /api/files/{id}/status  — статус из Redis/БД
-POST   /api/files/{id}/retry   — повторная обработка (FAILED)
-POST   /api/files/{id}/archive — архивирование (ACTIVE)
-DELETE /api/files/{id}         — удаление + S3
-GET    /api/schema             — колонки всех ACTIVE файлов по командам
-GET    /api/dashboard          — KPI агрегаты по командам (Redis кэш)
-GET    /api/rows               — строки всех ACTIVE файлов с фильтром team, cursor-пагинация
-POST   /api/rag/query          — векторный поиск: TOP-20 строк по cosine similarity
-POST   /api/chat               — RAG чат: agentic tool loop + SSE стриминг
-```
+---
 
-**MVP готов.**
+## API
+
+```
+POST   /api/files                — загрузка файла (xlsx / xls / csv)
+GET    /api/files                — список файлов
+GET    /api/files/{id}           — детали + строки (cursor-пагинация)
+GET    /api/files/{id}/status    — статус из Redis
+POST   /api/files/{id}/retry     — повторная обработка (failed)
+PATCH  /api/files/{id}/archive   — архивировать (active)
+POST   /api/files/{id}/restore   — восстановить из архива
+DELETE /api/files/{id}           — удаление + S3
+
+GET    /api/schema               — колонки всех active файлов по проектам (Redis кэш)
+GET    /api/rows                 — строки с поиском, фильтрами, сортировкой, пагинацией
+GET    /api/values               — уникальные значения колонки (для фильтров)
+GET    /api/dashboard            — KPI агрегаты по проектам (Redis кэш)
+
+POST   /api/rag/query            — векторный поиск: TOP-20 строк по cosine similarity
+POST   /api/chat                 — RAG чат: agentic tool loop + SSE стриминг
+```
