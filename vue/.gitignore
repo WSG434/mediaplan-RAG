@@ -50,3 +50,6 @@ Thumbs.db
 
 # Certificates
 *.pem
+
+# misc
+/rules

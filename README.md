@@ -50,7 +50,7 @@
 - [User flows](docs/flows/user-flows.md) — пользовательские сценарии; sequence diagrams: загрузка файла и RAG-чат
 - [Схема БД](docs/db/erd.md) — сущности, индексы
 - [OpenAPI spec](docs/api/openapi.yaml) — контракт REST эндпоинтов
-- [Общий план реализации](general-plan.md) — стек, флоу, этапы
+- [Общий план реализации](docs/general-plan.md) — стек, флоу, этапы
 
 ---
 

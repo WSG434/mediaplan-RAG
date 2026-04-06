@@ -143,7 +143,7 @@ data: [DONE]
 
 ## Схема БД
 
-Актуальная схема — в [docs/db/erd.md](docs/db/erd.md).
+Актуальная схема — в [docs/db/erd.md](db/erd.md).
 
 ```sql
 CREATE EXTENSION vector;
@@ -380,7 +380,7 @@ docker compose up -d --build
 - `Envelope` final → всегда `->willReturn(new Envelope(new \stdClass()))`
 - `tests/Fixtures/samples/` в `.gitignore` — реальные тестовые файлы не в VCS
 
-Список сценариев и покрытие — в [symfony/rules/QAList.md](symfony/rules/QAList.md).
+Список сценариев и покрытие — в [symfony/rules/QAList.md](../symfony/rules/QAList.md).
 
 ---
 
