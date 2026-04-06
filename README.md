@@ -1,46 +1,51 @@
 # Phoenix — Mediaplan RAG
 
-Инструмент для анализа медиапланов через векторный поиск и LLM-чат.  
-Загружаешь Excel/CSV → задаёшь вопросы → получаешь аналитику с рекомендациями.
+Инструмент для агрегации медиапланов и анализа через векторный поиск и LLM-чат
 
 ---
 
-## Быстрый старт
+**Проблема:** Аналитики тратят часы на ручной анализ 10+ Excel-файлов медиапланов разных команд
 
-```bash
-cd build
-cp .env.example .env
-docker compose up -d --build
-```
+**Решение:** Единая платформа загрузки медиапланов с LLM-чатом — вопрос на естественном языке возвращает агрегированный ответ с метриками и рекомендацией за < 15 с
 
-| Сервис | URL |
-|---|---|
-| Приложение (Vue) | http://localhost:8090 |
-| RabbitMQ UI | http://localhost:15673 |
+**Бизнес-эффект:** Аналитик получает ответ в рамках одного интерфейса вместо открытия N файлов; время на ad-hoc запрос сокращается с часов до секунд; ретроспективный анализ на исторических данных (конкретная дата, канал, бюджетный диапазон)
 
 ---
 
-## Стек
+## Инфраструктура
 
-| Слой | Технология |
-|---|---|
-| Фронтенд | Vue 3 + Vite + Pinia |
-| Бэкенд | Symfony 8 |
-| API | REST |
-| Async | Symfony Messenger + RabbitMQ |
-| БД | PostgreSQL 18 + pgvector |
-| Кэш | Redis |
-| Хранилище | Яндекс S3 |
-| LLM / Embeddings | OpenAI gpt-4o-mini / text-embedding-3-small |
+**Стек:** PHP, Symfony 8 · Vue 3 · PostgreSQL 18 + pgvector · Redis · RabbitMQ · Яндекс S3 · OpenAI
+
+**Ресурсы (1 сервер):** ~2.5 vCPU · ~2.2 GB RAM · ~10 GB/год storage
+
+**Стоимость / мес:** ~$25–35 (VPS $20–30 + S3 < $1 + OpenAI < $1)
+
+---
+
+## Функциональные требования
+
+1. Загружать xlsx / xls / csv, дедуплицировать по MD5, парсить в строки БД, индексировать векторами.
+2. Искать по строкам полнотекстово (кириллица) и фильтровать по проекту, колонкам, числовым диапазонам.
+3. Отвечать на вопросы через agentic loop: LLM выбирает инструменты (RAG / агрегат / метаданные), формирует структурированный ответ.
+4. Маскировать PII в ответах (email, RU телефон, паспорт, ФИО) до отдачи клиенту.
+
+---
+
+## Нефункциональные требования
+
+*   **Нагрузка:** DAU ~50-100 пользователей; средний RPS < 1 (редкие, но тяжелые запросы).
+*   **Производительность:** Инструментальный ответ (поиск/фильтры) < 200 мс; генеративный ответ (LLM) < 15 сек.
+*   **Отказоустойчивость:** SLA 99.0%; автоматический перезапуск упавших задач парсинга.
+*   **Лимиты:** Макс. 3 итерации агента на вопрос; макс. 2000 символов в запросе.
 
 ---
 
 ## Документация
 
-- [User flows](docs/flows/user-flows.md) — sequence diagrams: загрузка файла и RAG-чат
-- [Список тестируемых сценариев](symfony/rules/QAList.md)
+- [User flows](docs/flows/user-flows.md) — пользовательские сценарии; sequence diagrams: загрузка файла и RAG-чат
+- [Список тестируемых сценариев](symfony/rules/QAList.md) - пользовательские сценарии
 - [OpenAPI spec](docs/api/openapi.yaml) — контракт REST эндпоинтов
-- [ERD](docs/db/erd.md) — схема таблиц
+- [Схема БД](docs/db/erd.md) — сущности
 - [Общий план реализации](general-plan.md) — стек, флоу, этапы
 
 ---
@@ -70,30 +75,4 @@ docker compose up -d --build
 - InputGuardService: max 2000 символов, защита от prompt injection
 - OutputGuardService: валидация JSON схемы + PII masking (email, телефон, паспорт, ФИО)
 - AggregationService: SUM/AVG/COUNT/MIN/MAX по колонкам с groupBy project/file
-- Пароль-защита UI (localStorage)
 - 60+ тестов (unit + integration)
-
----
-
-## API
-
-[OpenAPI spec](docs/api/openapi.yaml) — контракт REST эндпоинтов
-
-```
-POST   /api/files                — загрузка файла (xlsx / xls / csv)
-GET    /api/files                — список файлов
-GET    /api/files/{id}           — детали + строки (cursor-пагинация)
-GET    /api/files/{id}/status    — статус из Redis
-POST   /api/files/{id}/retry     — повторная обработка (failed)
-PATCH  /api/files/{id}/archive   — архивировать (active)
-POST   /api/files/{id}/restore   — восстановить из архива
-DELETE /api/files/{id}           — удаление + S3
-
-GET    /api/schema               — колонки всех active файлов по проектам (Redis кэш)
-GET    /api/rows                 — строки с поиском, фильтрами, сортировкой, пагинацией
-GET    /api/values               — уникальные значения колонки (для фильтров)
-GET    /api/dashboard            — KPI агрегаты по проектам (Redis кэш)
-
-POST   /api/rag/query            — векторный поиск: TOP-20 строк по cosine similarity
-POST   /api/chat                 — RAG чат: agentic tool loop + SSE стриминг
-```
