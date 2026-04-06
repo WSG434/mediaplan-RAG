@@ -37,11 +37,11 @@ docker compose up -d --build
 
 ## Документация
 
-- [Общий план реализации](general-plan.md) — стек, флоу, этапы
-- [OpenAPI spec](docs/api/openapi.yaml) — контракт REST эндпоинтов
-- [ERD — схема таблиц](docs/db/erd.md)
 - [User flows](docs/flows/user-flows.md) — sequence diagrams: загрузка файла и RAG-чат
 - [Список тестируемых сценариев](symfony/rules/QAList.md)
+- [OpenAPI spec](docs/api/openapi.yaml) — контракт REST эндпоинтов
+- [ERD](docs/db/erd.md) — схема таблиц
+- [Общий план реализации](general-plan.md) — стек, флоу, этапы
 
 ---
 
@@ -76,6 +76,8 @@ docker compose up -d --build
 ---
 
 ## API
+
+[OpenAPI spec](docs/api/openapi.yaml) — контракт REST эндпоинтов
 
 ```
 POST   /api/files                — загрузка файла (xlsx / xls / csv)
