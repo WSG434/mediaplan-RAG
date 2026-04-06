@@ -1,6 +1,11 @@
-# Phoenix — Mediaplan RAG
 
-Инструмент для агрегации медиапланов и анализа через векторный поиск и LLM-чат
+<h1 align="center">Phoenix — Mediaplan RAG </h1>
+  <h3 align="center">Инструмент для агрегации медиапланов и анализа через векторный поиск и LLM-чат</h3>
+
+![image1](https://github.com/WSG434/Shop/blob/master/docs/github-images/1.jpg?raw=true&#41;)
+![image2](https://github.com/WSG434/Shop/blob/master/docs/github-images/2.jpg?raw=true&#41;)
+![image3](https://github.com/WSG434/Shop/blob/master/docs/github-images/3.jpg?raw=true&#41;)
+![image4](https://github.com/WSG434/Shop/blob/master/docs/github-images/4.jpg?raw=true&#41;)
 
 ---
 
