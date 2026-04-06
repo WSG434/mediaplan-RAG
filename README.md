@@ -43,9 +43,8 @@
 ## Документация
 
 - [User flows](docs/flows/user-flows.md) — пользовательские сценарии; sequence diagrams: загрузка файла и RAG-чат
-- [Список тестируемых сценариев](symfony/rules/QAList.md) - пользовательские сценарии
+- [Схема БД](docs/db/erd.md) — сущности, индексы
 - [OpenAPI spec](docs/api/openapi.yaml) — контракт REST эндпоинтов
-- [Схема БД](docs/db/erd.md) — сущности
 - [Общий план реализации](general-plan.md) — стек, флоу, этапы
 
 ---

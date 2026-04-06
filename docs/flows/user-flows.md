@@ -68,8 +68,8 @@ sequenceDiagram
     participant OpenAI
     participant PG as PostgreSQL (pgvector)
 
-    User->>Vue: вводит вопрос + фильтры (teams[], fileIds[])
-    Vue->>PHP: POST /api/chat {question, teams, fileIds}
+    User->>Vue: вводит вопрос + фильтры (projects[], fileIds[])
+    Vue->>PHP: POST /api/chat {question, projects, fileIds}
 
     PHP->>PHP: InputGuardService — max 2000 символов, проверка на prompt injection
     alt невалидный вопрос
@@ -94,7 +94,7 @@ sequenceDiagram
                         PHP->>Redis: SET rag:{hash} TTL 10min
                     end
                 else get_files_metadata
-                    PHP->>PG: findActiveWithStats(?team)
+                    PHP->>PG: findActiveWithStats(?project)
                     PG-->>PHP: список файлов
                 else aggregate_data
                     PHP->>PG: SUM/AVG/COUNT/MIN/MAX по колонке
@@ -103,7 +103,7 @@ sequenceDiagram
                 PHP->>PHP: добавить tool result в messages[]
             end
         else finish_reason = stop
-            break
+            Note over PHP: выход из loop
         end
     end
 
@@ -119,3 +119,26 @@ sequenceDiagram
     Vue->>Vue: парсит JSON → рендерит карточки metrics/recommendation
     Vue-->>User: итоговый ответ с метриками
 ```
+
+---
+
+## Покрытие тестами
+
+| # | Сценарий / метод | Тест-класс | Статус |
+|---|---|---|---|
+| S1 | Загрузка нового медиаплана | `Integration/Command/UploadFileHandlerTest` | DONE |
+| S2 | Успешная обработка файла воркером | `Integration/MessageHandler/FileUploadedHandlerTest` | DONE |
+| S3 | Обработка файла с ошибкой | `Integration/MessageHandler/FileUploadedHandlerTest` | DONE |
+| S4 | Повтор обработки провального файла | `Integration/Command/RetryFileHandlerTest` | DONE |
+| S5 | Архивирование медиаплана | `Integration/Command/ArchiveFileHandlerTest` | DONE |
+| S6 | Удаление медиаплана | `Integration/Command/DeleteFileHandlerTest` | DONE |
+| S7 | Просмотр деталей медиаплана | `Integration/Query/GetFileDetailHandlerTest` | DONE |
+| M1 | `MediaFile` — переходы статусов | `Unit/Entity/MediaFileTest` | DONE |
+| M2 | `MediaFileStatus::isRetryable()` | `Unit/Enum/MediaFileStatusTest` | DONE |
+| M3 | `ExcelParser::parse()` | `Unit/Service/ExcelParserTest` | DONE |
+| S8 | Эмбеддинги строк файла | `Integration/MessageHandler/EmbedFileHandlerTest` | DONE |
+| S9 | RAG similarity search | `Integration/Service/RagServiceTest` | DONE |
+| M4 | `InputGuardService` — длина, injection паттерны | `Unit/Service/InputGuardServiceTest` | DONE |
+| M5 | `OutputGuardService` — JSON схема, fallback, PII | `Unit/Service/OutputGuardServiceTest` | DONE |
+| M6 | `PiiMaskingService` — email, телефон, карта, паспорт, ФИО | `Unit/Service/PiiMaskingServiceTest` | DONE |
+| M7 | `ChatToolsService` — определения tools, execute dispatch | `Unit/Service/ChatToolsServiceTest` | DONE |
