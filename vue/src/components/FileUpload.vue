@@ -7,12 +7,12 @@
     @drop.prevent="onDrop"
     @click="inputRef?.click()"
   >
-    <input ref="inputRef" type="file" accept=".xlsx,.xls" class="sr-only" @change="onFileChange" />
+    <input ref="inputRef" type="file" accept=".xlsx,.xls,.csv" multiple class="sr-only" @change="onFileChange" />
 
     <template v-if="!uploading">
       <IconUpload :size="20" class="upload-icon" />
       <p class="upload-label">Перетащите Excel-файл или <span class="upload-link">выберите</span></p>
-      <p class="upload-hint">.xlsx, .xls</p>
+      <p class="upload-hint">.xlsx, .xls, .csv</p>
     </template>
 
     <template v-else>
@@ -60,44 +60,48 @@ const progressWidth = computed(() => {
 
 function onDrop(e: DragEvent) {
   isDragging.value = false
-  const file = e.dataTransfer?.files[0]
-  if (file) uploadFile(file)
+  const files = e.dataTransfer?.files
+  if (files?.length) uploadFiles(Array.from(files))
 }
 
 function onFileChange(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (file) uploadFile(file)
+  const files = (e.target as HTMLInputElement).files
+  if (files?.length) uploadFiles(Array.from(files))
 }
 
-async function uploadFile(file: File) {
+async function uploadFiles(files: File[]) {
   error.value     = ''
   uploading.value = true
   status.value    = 'queued'
 
-  const form = new FormData()
-  form.append('file', file)
-
-  let fileId: number
-  try {
-    const { data } = await api.post<{ id: number }>('/files', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
-    fileId = data.id
-  } catch (e: any) {
-    error.value     = e?.response?.data?.error ?? 'Ошибка загрузки'
-    uploading.value = false
-    return
+  const ids: number[] = []
+  for (const file of files) {
+    const form = new FormData()
+    form.append('file', file)
+    try {
+      const { data } = await api.post<{ id: number }>('/files', form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      ids.push(data.id)
+    } catch (e: any) {
+      error.value = e?.response?.data?.error ?? `Ошибка загрузки ${file.name}`
+    }
   }
 
-  poll(fileId)
+  if (ids.length) pollAll(ids)
+  else uploading.value = false
 }
 
-function poll(id: number) {
+function pollAll(ids: number[]) {
+  const pending = new Set(ids)
   const interval = setInterval(async () => {
     try {
-      const current = await filesStore.getStatus(id)
-      status.value = current
-      if (TERMINAL.includes(current)) {
+      await Promise.all([...pending].map(async id => {
+        const current = await filesStore.getStatus(id)
+        if (TERMINAL.includes(current)) pending.delete(id)
+        if (pending.size === 0 || id === ids[ids.length - 1]) status.value = current
+      }))
+      if (pending.size === 0) {
         clearInterval(interval)
         uploading.value = false
         await filesStore.fetchFiles()

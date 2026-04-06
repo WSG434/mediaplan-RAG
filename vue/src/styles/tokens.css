@@ -10,8 +10,8 @@
   --text:          #0f0f10;
   --text-secondary:#6b6b78;
   --text-tertiary: #b0b0bc;
-  --accent:        #5c6af6;
-  --accent-hover:  #4858f0;
+  --accent:        #2563eb;
+  --accent-hover:  #1d4ed8;
   --danger:        #e5484d;
   --danger-bg:     rgba(229, 72, 77, 0.08);
 
@@ -42,8 +42,8 @@ html.dark {
   --text:          #e8e8ea;
   --text-secondary:#8b8b96;
   --text-tertiary: #48484f;
-  --accent:        #7c85fa;
-  --accent-hover:  #939cf8;
+  --accent:        #3b82f6;
+  --accent-hover:  #60a5fa;
   --danger:        #f87171;
   --danger-bg:     rgba(248, 113, 113, 0.10);
 

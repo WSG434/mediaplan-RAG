@@ -30,7 +30,7 @@ final class GetFileDetailHandler
         return new FileDetailDto(
             id:               $file->getId(),
             name:             $file->getName(),
-            team:             $file->getTeam(),
+            project:          $file->getProject(),
             status:           $file->getStatus()->value,
             columns:          $file->getColumns() ?? [],
             rowsCount:        $file->getRowsCount(),

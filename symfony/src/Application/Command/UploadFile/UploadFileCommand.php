@@ -10,6 +10,5 @@ final readonly class UploadFileCommand
         public string $filePath,
         public string $originalName,
         public string $mimeType,
-        public ?string $team,
     ) {}
 }

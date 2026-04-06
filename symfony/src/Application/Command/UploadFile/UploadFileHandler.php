@@ -52,7 +52,10 @@ final class UploadFileHandler
             'ContentType' => $command->mimeType,
         ]);
 
-        $mediaFile = new MediaFile($command->originalName, $s3Key, $md5, $command->team);
+        $basename  = pathinfo($command->originalName, PATHINFO_FILENAME);
+        $project   = strstr($basename, '_', true) ?: $basename;
+
+        $mediaFile = new MediaFile($command->originalName, $s3Key, $md5, $project);
         $this->em->persist($mediaFile);
         $this->em->flush();
 

@@ -13,7 +13,7 @@ final readonly class FileDetailDto
     public function __construct(
         public int     $id,
         public string  $name,
-        public ?string $team,
+        public ?string $project,
         public string  $status,
         public array   $columns,
         public ?int    $rowsCount,

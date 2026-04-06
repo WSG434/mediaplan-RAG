@@ -56,9 +56,9 @@ final class ChatController extends AbstractController
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $teams = [];
-        if (isset($body['teams']) && is_array($body['teams'])) {
-            $teams = array_values(array_filter(array_map('strval', $body['teams'])));
+        $projects = [];
+        if (isset($body['projects']) && is_array($body['projects'])) {
+            $projects = array_values(array_filter(array_map('strval', $body['projects'])));
         }
 
         $fileIds = [];
@@ -103,7 +103,7 @@ final class ChatController extends AbstractController
 
             foreach ($toolCalls as $tc) {
                 $args       = json_decode($tc->function->arguments, true) ?? [];
-                $result     = $this->tools->execute($tc->function->name, $args, $teams, $fileIds);
+                $result     = $this->tools->execute($tc->function->name, $args, $projects, $fileIds);
                 $messages[] = ['role' => 'tool', 'tool_call_id' => $tc->id, 'content' => $result];
             }
         }
@@ -117,7 +117,7 @@ final class ChatController extends AbstractController
         }
 
         // Fallback: existing RAG path
-        $rows         = $this->rag->query($question, $teams, $fileIds);
+        $rows         = $this->rag->query($question, $projects, $fileIds);
         $activeFiles  = $this->fileRepo->findActive();
         $systemPrompt = $this->context->buildSystemPrompt($rows, $activeFiles);
 

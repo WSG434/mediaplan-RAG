@@ -6,7 +6,7 @@
           <div class="modal-info">
             <p class="modal-title">{{ detail?.name }}</p>
             <div class="modal-meta">
-              <span v-if="detail?.team" class="meta-text">{{ detail.team }}</span>
+              <span v-if="detail?.project" class="meta-text">{{ detail.project }}</span>
               <AppBadge v-if="detail?.status" :status="detail.status" />
               <span class="meta-text">{{ detail?.rows_count ?? 0 }} строк</span>
               <span v-if="detail?.failed_rows_count" class="meta-text meta-warn">

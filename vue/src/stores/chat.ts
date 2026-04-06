@@ -40,7 +40,7 @@ export const useChatStore = defineStore('chat', () => {
     localStorage.getItem(ACTIVE_KEY) ?? sessions.value[0]?.id ?? null,
   )
   const isStreaming     = ref(false)
-  const selectedTeams   = ref<string[]>([])
+  const selectedProjects   = ref<string[]>([])
   const selectedFileIds = ref<number[]>([])
 
   const activeSession = computed(() =>
@@ -89,10 +89,10 @@ export const useChatStore = defineStore('chat', () => {
     persist()
   }
 
-  function toggleTeam(team: string) {
-    const idx = selectedTeams.value.indexOf(team)
-    if (idx >= 0) selectedTeams.value.splice(idx, 1)
-    else selectedTeams.value.push(team)
+  function toggleProject(project: string) {
+    const idx = selectedProjects.value.indexOf(project)
+    if (idx >= 0) selectedProjects.value.splice(idx, 1)
+    else selectedProjects.value.push(project)
   }
 
   function persist() {
@@ -101,7 +101,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   return {
-    sessions, activeSessionId, activeSession, messages, isStreaming, selectedTeams, selectedFileIds,
-    createSession, selectSession, addMessage, updateLastAssistant, finalizeLastAssistant, toggleTeam,
+    sessions, activeSessionId, activeSession, messages, isStreaming, selectedProjects, selectedFileIds,
+    createSession, selectSession, addMessage, updateLastAssistant, finalizeLastAssistant, toggleProject,
   }
 })

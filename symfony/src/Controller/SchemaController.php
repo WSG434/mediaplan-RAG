@@ -28,10 +28,10 @@ final class SchemaController extends AbstractController
 
         $schema = [];
         foreach ($this->repository->findActive() as $file) {
-            $team = $file->getTeam() ?? 'Unknown';
+            $project = $file->getProject() ?? 'Unknown';
             foreach ($file->getColumns() ?? [] as $column) {
-                if (!in_array($column, $schema[$team] ?? [], true)) {
-                    $schema[$team][] = $column;
+                if (!in_array($column, $schema[$project] ?? [], true)) {
+                    $schema[$project][] = $column;
                 }
             }
         }

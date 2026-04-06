@@ -5,7 +5,7 @@ import api from '../api/client'
 export interface MediaFile {
   id: number
   name: string
-  team: string | null
+  project: string | null
   status: string
   rows_count: number | null
   columns: string[] | null
@@ -62,5 +62,11 @@ export const useFilesStore = defineStore('files', () => {
     await api.post(`/files/${id}/archive`)
   }
 
-  return { files, loading, fetchFiles, getStatus, fetchDetail, retry, remove, archive }
+  async function restore(id: number): Promise<void> {
+    const file = files.value.find(f => f.id === id)
+    if (file) file.status = 'active'
+    await api.post(`/files/${id}/restore`)
+  }
+
+  return { files, loading, fetchFiles, getStatus, fetchDetail, retry, remove, archive, restore }
 })

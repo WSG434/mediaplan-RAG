@@ -48,7 +48,7 @@ final class RagService implements RagServiceInterface
             return [
                 'data'      => is_string($row['data']) ? json_decode($row['data'], true) : $row['data'],
                 'score'     => round((float) $row['score'], 4),
-                'team'      => $row['team'] ?? null,
+                'project'   => $row['project'] ?? null,
                 'file_id'   => (int) $row['file_id'],
                 'file_name' => $row['file_name'] ?? null,
             ];
@@ -80,18 +80,18 @@ final class RagService implements RagServiceInterface
         } elseif (!empty($teams)) {
             $placeholders = [];
             foreach (array_values($teams) as $i => $team) {
-                $key            = "team{$i}";
+                $key            = "proj{$i}";
                 $params[$key]   = $team;
                 $placeholders[] = ":{$key}";
             }
-            $condition = 'AND f.team IN (' . implode(', ', $placeholders) . ')';
+            $condition = 'AND f.project IN (' . implode(', ', $placeholders) . ')';
         }
 
         $sql = <<<SQL
             SELECT r.data,
                    f.id   AS file_id,
                    f.name AS file_name,
-                   f.team,
+                   f.project,
                    1 - (r.vector <=> :vector::vector) AS score
             FROM media_rows r
             JOIN media_files f ON f.id = r.file_id

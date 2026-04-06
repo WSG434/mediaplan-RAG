@@ -3,6 +3,7 @@ doctrine:
         url: '%env(resolve:DATABASE_URL)%'
         types:
             vector: Pgvector\Doctrine\VectorType
+            json: App\Doctrine\Type\JsonUnicodeType
         mapping_types:
             vector: vector
         profiling_collect_backtrace: '%kernel.debug%'

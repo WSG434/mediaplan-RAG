@@ -35,13 +35,20 @@ final class AggregationService implements AggregationServiceInterface
 
         // group_by is resolved to a safe SQL column reference — never user-controlled
         $groupColumn = match ($groupBy) {
-            'team' => 'f.team',
+            'project' => 'f.project',
             'file' => 'f.name',
             default => null,
         };
 
+        $isNumericAgg = $aggregation !== 'COUNT';
+
         $params     = ['column' => $column];
         $conditions = ["f.status = 'active'", 'r.data ->> :column IS NOT NULL'];
+
+        // For numeric aggregations filter out non-numeric values to avoid cast errors
+        if ($isNumericAgg) {
+            $conditions[] = "(r.data ->> :column) ~ '^-?[0-9]+(\\.[0-9]+)?$'";
+        }
 
         if (!empty($fileIds)) {
             $placeholders = [];
@@ -54,20 +61,24 @@ final class AggregationService implements AggregationServiceInterface
         } elseif (!empty($teams)) {
             $placeholders = [];
             foreach (array_values($teams) as $i => $team) {
-                $key            = "team{$i}";
+                $key            = "proj{$i}";
                 $params[$key]   = $team;
                 $placeholders[] = ":{$key}";
             }
-            $conditions[] = 'f.team IN (' . implode(', ', $placeholders) . ')';
+            $conditions[] = 'f.project IN (' . implode(', ', $placeholders) . ')';
         }
 
         $where = implode(' AND ', $conditions);
+
+        $aggExpr = $isNumericAgg
+            ? "{$aggregation}((r.data ->> :column)::numeric)"
+            : "COUNT(r.data ->> :column)";
 
         if ($groupColumn !== null) {
             $sql = <<<SQL
                 SELECT
                     {$groupColumn} AS group_label,
-                    {$aggregation}((r.data ->> :column)::numeric) AS value,
+                    {$aggExpr} AS value,
                     COUNT(*) AS row_count
                 FROM media_rows r
                 JOIN media_files f ON f.id = r.file_id
@@ -78,7 +89,7 @@ final class AggregationService implements AggregationServiceInterface
         } else {
             $sql = <<<SQL
                 SELECT
-                    {$aggregation}((r.data ->> :column)::numeric) AS value,
+                    {$aggExpr} AS value,
                     COUNT(*) AS row_count
                 FROM media_rows r
                 JOIN media_files f ON f.id = r.file_id

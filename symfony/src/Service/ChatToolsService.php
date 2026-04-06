@@ -28,7 +28,7 @@ final class ChatToolsService
                         'type'       => 'object',
                         'properties' => [
                             'query'    => ['type' => 'string', 'description' => 'Search query in the user\'s original language'],
-                            'teams'    => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional: filter to these team names'],
+                            'projects' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional: filter to these project names'],
                             'file_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Optional: filter to these file IDs'],
                         ],
                         'required'   => ['query'],
@@ -43,7 +43,7 @@ final class ChatToolsService
                     'parameters'  => [
                         'type'       => 'object',
                         'properties' => [
-                            'team' => ['type' => 'string', 'description' => 'Optional: filter to a specific team'],
+                            'project' => ['type' => 'string', 'description' => 'Optional: filter to a specific project'],
                         ],
                     ],
                 ],
@@ -58,8 +58,8 @@ final class ChatToolsService
                         'properties' => [
                             'column'      => ['type' => 'string', 'description' => 'Exact column name from file data to aggregate'],
                             'aggregation' => ['type' => 'string', 'enum' => ['SUM', 'AVG', 'COUNT', 'MIN', 'MAX']],
-                            'group_by'    => ['type' => 'string', 'enum' => ['team', 'file'], 'description' => 'Group results by team or by file'],
-                            'teams'       => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional: filter to these teams'],
+                            'group_by'    => ['type' => 'string', 'enum' => ['project', 'file'], 'description' => 'Group results by project or by file'],
+                            'projects'    => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional: filter to these projects'],
                             'file_ids'    => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Optional: filter to these file IDs'],
                         ],
                         'required'   => ['column', 'aggregation'],
@@ -74,47 +74,47 @@ final class ChatToolsService
      * @param string[]             $requestTeams
      * @param int[]                $requestFileIds
      */
-    public function execute(string $toolName, array $args, array $requestTeams, array $requestFileIds): string
+    public function execute(string $toolName, array $args, array $requestProjects, array $requestFileIds): string
     {
         $result = match ($toolName) {
-            'search_content'     => $this->executeSearchContent($args, $requestTeams, $requestFileIds),
+            'search_content'     => $this->executeSearchContent($args, $requestProjects, $requestFileIds),
             'get_files_metadata' => $this->executeGetFilesMetadata($args),
-            'aggregate_data'     => $this->executeAggregateData($args, $requestTeams, $requestFileIds),
+            'aggregate_data'     => $this->executeAggregateData($args, $requestProjects, $requestFileIds),
             default              => json_encode(['error' => "Unknown tool: {$toolName}"]),
         };
 
         return $this->pii->maskJson($result);
     }
 
-    private function executeSearchContent(array $args, array $defaultTeams, array $defaultFileIds): string
+    private function executeSearchContent(array $args, array $defaultProjects, array $defaultFileIds): string
     {
         $query = trim((string) ($args['query'] ?? ''));
         if ($query === '') {
             return json_encode(['error' => 'query is required', 'rows' => [], 'count' => 0]);
         }
 
-        $teams   = isset($args['teams']) && is_array($args['teams']) && count($args['teams']) > 0
-            ? array_values(array_map('strval', $args['teams']))
-            : $defaultTeams;
+        $projects = isset($args['projects']) && is_array($args['projects']) && count($args['projects']) > 0
+            ? array_values(array_map('strval', $args['projects']))
+            : $defaultProjects;
 
         $fileIds = isset($args['file_ids']) && is_array($args['file_ids']) && count($args['file_ids']) > 0
             ? array_values(array_map('intval', $args['file_ids']))
             : $defaultFileIds;
 
-        $rows = $this->rag->query($query, $teams, $fileIds);
+        $rows = $this->rag->query($query, $projects, $fileIds);
 
         return json_encode(['rows' => $rows, 'count' => count($rows)]);
     }
 
     private function executeGetFilesMetadata(array $args): string
     {
-        $team  = isset($args['team']) && $args['team'] !== '' ? (string) $args['team'] : null;
-        $files = $this->fileRepo->findActiveWithStats($team);
+        $project = isset($args['project']) && $args['project'] !== '' ? (string) $args['project'] : null;
+        $files   = $this->fileRepo->findActiveWithStats($project);
 
         return json_encode(['total_files' => count($files), 'files' => $files]);
     }
 
-    private function executeAggregateData(array $args, array $defaultTeams, array $defaultFileIds): string
+    private function executeAggregateData(array $args, array $defaultProjects, array $defaultFileIds): string
     {
         $column = trim((string) ($args['column'] ?? ''));
         if ($column === '') {
@@ -124,16 +124,16 @@ final class ChatToolsService
         $aggregation = strtoupper((string) ($args['aggregation'] ?? 'SUM'));
         $groupBy     = isset($args['group_by']) && $args['group_by'] !== '' ? (string) $args['group_by'] : null;
 
-        $teams   = isset($args['teams']) && is_array($args['teams']) && count($args['teams']) > 0
-            ? array_values(array_map('strval', $args['teams']))
-            : $defaultTeams;
+        $projects = isset($args['projects']) && is_array($args['projects']) && count($args['projects']) > 0
+            ? array_values(array_map('strval', $args['projects']))
+            : $defaultProjects;
 
         $fileIds = isset($args['file_ids']) && is_array($args['file_ids']) && count($args['file_ids']) > 0
             ? array_values(array_map('intval', $args['file_ids']))
             : $defaultFileIds;
 
         try {
-            $results = $this->aggregation->aggregate($column, $aggregation, $groupBy, $teams, $fileIds);
+            $results = $this->aggregation->aggregate($column, $aggregation, $groupBy, $projects, $fileIds);
 
             return json_encode([
                 'column'      => $column,

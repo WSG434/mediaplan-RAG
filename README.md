@@ -63,7 +63,7 @@ docker compose up -d --build
 | 4 | Тесты — PHPUnit, интеграционные + unit | ✅ Готово |
 | 5 | Эмбеддинги — OpenAI, pgvector HNSW, similarity search | ✅ Готово |
 | 6 | RAG чат — agentic tool loop, SSE, guards, PII masking | ✅ Готово |
-| 7 | Таблица и дашборд — GraphQL, фильтры, Chart.js | 🔲 |
+| 7 | Таблица и дашборд — фильтры, Chart.js, cursor-пагинация | ✅ Готово |
 
 Детали каждого этапа — в [general-plan.md](general-plan.md).
 
@@ -80,6 +80,8 @@ docker compose up -d --build
 - InputGuardService: max 2000 символов, защита от prompt injection
 - OutputGuardService: валидация JSON схемы + PII masking (email, телефон, паспорт, ФИО)
 - AggregationService: SUM/AVG/COUNT/MIN/MAX по колонкам media_rows с groupBy
+- Dashboard: KPI-карточки + бар-чарт Chart.js + `GET /api/dashboard` (Redis кэш)
+- TableView: динамические колонки из `/api/schema`, фильтр по командам, cursor-пагинация, горизонтальный скролл
 - 15 тест-файлов (unit: 58 тестов, integration: требует контейнеров)
 
 **API:**
@@ -92,8 +94,10 @@ POST   /api/files/{id}/retry   — повторная обработка (FAILED
 POST   /api/files/{id}/archive — архивирование (ACTIVE)
 DELETE /api/files/{id}         — удаление + S3
 GET    /api/schema             — колонки всех ACTIVE файлов по командам
+GET    /api/dashboard          — KPI агрегаты по командам (Redis кэш)
+GET    /api/rows               — строки всех ACTIVE файлов с фильтром team, cursor-пагинация
 POST   /api/rag/query          — векторный поиск: TOP-20 строк по cosine similarity
 POST   /api/chat               — RAG чат: agentic tool loop + SSE стриминг
 ```
 
-**Следующий этап (7) — Таблица и дашборд (GraphQL, Chart.js).**
+**MVP готов.**

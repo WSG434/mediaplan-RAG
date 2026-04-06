@@ -6,6 +6,8 @@ namespace App\Controller;
 
 use App\Application\Command\ArchiveFile\ArchiveFileCommand;
 use App\Application\Command\ArchiveFile\ArchiveFileHandler;
+use App\Application\Command\RestoreFile\RestoreFileCommand;
+use App\Application\Command\RestoreFile\RestoreFileHandler;
 use App\Application\Command\DeleteFile\DeleteFileCommand;
 use App\Application\Command\DeleteFile\DeleteFileHandler;
 use App\Application\Command\RetryFile\RetryFileCommand;
@@ -32,6 +34,7 @@ final class FileController extends AbstractController
         private readonly RetryFileHandler $retryHandler,
         private readonly DeleteFileHandler $deleteHandler,
         private readonly ArchiveFileHandler $archiveHandler,
+        private readonly RestoreFileHandler $restoreHandler,
         private readonly GetFileDetailHandler $fileDetailHandler,
         private readonly CacheService $cache,
     ) {}
@@ -49,7 +52,6 @@ final class FileController extends AbstractController
                 filePath: $file->getPathname(),
                 originalName: $file->getClientOriginalName(),
                 mimeType: $file->getMimeType() ?? 'application/octet-stream',
-                team: $request->request->get('team') ?: null,
             ));
         } catch (DuplicateFileException $e) {
             return $this->json(['error' => 'Duplicate file', 'id' => $e->existingId], Response::HTTP_CONFLICT);
@@ -65,7 +67,7 @@ final class FileController extends AbstractController
             static fn ($f) => [
                 'id'          => $f->getId(),
                 'name'        => $f->getName(),
-                'team'        => $f->getTeam(),
+                'project'     => $f->getProject(),
                 'status'      => $f->getStatus()->value,
                 'rows_count'  => $f->getRowsCount(),
                 'columns'     => $f->getColumns(),
@@ -91,7 +93,7 @@ final class FileController extends AbstractController
         return $this->json([
             'id'                 => $dto->id,
             'name'               => $dto->name,
-            'team'               => $dto->team,
+            'project'            => $dto->project,
             'status'             => $dto->status,
             'columns'            => $dto->columns,
             'rows_count'         => $dto->rowsCount,
@@ -121,6 +123,18 @@ final class FileController extends AbstractController
     {
         try {
             ($this->archiveHandler)(new ArchiveFileCommand($id));
+        } catch (\DomainException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
+        }
+
+        return $this->json(['id' => $id]);
+    }
+
+    #[Route('/{id}/restore', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function restore(int $id): JsonResponse
+    {
+        try {
+            ($this->restoreHandler)(new RestoreFileCommand($id));
         } catch (\DomainException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
         }

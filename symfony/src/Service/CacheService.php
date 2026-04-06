@@ -57,6 +57,26 @@ class CacheService
         $this->redis->del('dashboard:totals');
     }
 
+    /** @return array{summary: array{total_files: int, total_rows: int, projects_count: int}, by_project: list<array{project: string|null, files: int, rows: int}>}|null */
+    public function getDashboard(): ?array
+    {
+        $value = $this->redis->get('dashboard:totals');
+        if (!is_string($value)) {
+            return null;
+        }
+
+        /** @var array{summary: array{total_files: int, total_rows: int, projects_count: int}, by_project: list<array{project: string|null, files: int, rows: int}>} $decoded */
+        $decoded = json_decode($value, true);
+
+        return $decoded;
+    }
+
+    /** @param array{summary: array{total_files: int, total_rows: int, projects_count: int}, by_project: list<array{project: string|null, files: int, rows: int}>} $data */
+    public function setDashboard(array $data): void
+    {
+        $this->redis->set('dashboard:totals', json_encode($data));
+    }
+
     /** @return array<int, array{data: array<string, mixed>, score: float}>|null */
     public function getRagResult(string $key): ?array
     {

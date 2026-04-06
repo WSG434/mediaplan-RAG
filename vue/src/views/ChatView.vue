@@ -40,7 +40,7 @@
           <div v-for="file in activeSources" :key="file.id" class="source-item">
             <span
               class="source-dot"
-              :style="{ background: colorForTeam(file.team), opacity: isFileSelected(file.id) ? 1 : 0.3 }"
+              :style="{ background: colorForProject(file.project), opacity: isFileSelected(file.id) ? 1 : 0.3 }"
             ></span>
             <span
               class="source-name"
@@ -80,9 +80,9 @@
                     :checked="draftSelected.includes(file.id)"
                     @change="toggleDraft(file.id)"
                   />
-                  <span class="source-dot" :style="{ background: colorForTeam(file.team) }"></span>
+                  <span class="source-dot" :style="{ background: colorForProject(file.project) }"></span>
                   <span class="modal-file-name">{{ file.name }}</span>
-                  <span v-if="file.team" class="modal-file-team">{{ file.team }}</span>
+                  <span v-if="file.project" class="modal-file-team">{{ file.project }}</span>
                 </label>
               </div>
 
@@ -105,12 +105,12 @@
     <div class="chat-main">
 
       <!-- Team filter pills -->
-      <div v-if="allTeams.length" class="main-header">
+      <div v-if="allProjects.length" class="main-header">
         <button
-          v-for="(team, i) in allTeams"
+          v-for="(team, i) in allProjects"
           :key="team"
-          :class="['team-pill', { 'team-pill--active': isTeamActive(team) }]"
-          @click="chatStore.toggleTeam(team)"
+          :class="['team-pill', { 'team-pill--active': isProjectActive(team) }]"
+          @click="chatStore.toggleProject(team)"
         >
           <span class="team-dot" :style="{ background: TEAM_COLORS[i % TEAM_COLORS.length] }"></span>
           {{ team }}
@@ -232,7 +232,7 @@ const scrollEl     = ref<HTMLElement | null>(null)
 const showModal    = ref(false)
 const draftSelected = ref<number[]>([])
 
-const allTeams = computed(() => Object.keys(schemaStore.schema))
+const allProjects = computed(() => Object.keys(schemaStore.schema))
 
 const activeSources = computed(() =>
   filesStore.files.filter(f => f.status === 'active'),
@@ -242,13 +242,13 @@ const inputPlaceholder = computed(() =>
   chatStore.isStreaming ? 'Генерирую ответ…' : 'Спросите про кампании, бюджеты, каналы…',
 )
 
-function colorForTeam(team: string | null): string {
-  const idx = allTeams.value.indexOf(team ?? '')
+function colorForProject(team: string | null): string {
+  const idx = allProjects.value.indexOf(team ?? '')
   return TEAM_COLORS[Math.max(0, idx) % TEAM_COLORS.length]
 }
 
-function isTeamActive(team: string): boolean {
-  return chatStore.selectedTeams.length === 0 || chatStore.selectedTeams.includes(team)
+function isProjectActive(team: string): boolean {
+  return chatStore.selectedProjects.length === 0 || chatStore.selectedProjects.includes(team)
 }
 
 function isFileSelected(id: number): boolean {
@@ -321,7 +321,7 @@ async function submit() {
       body: JSON.stringify({
         question: q,
         fileIds: chatStore.selectedFileIds,
-        teams: chatStore.selectedFileIds.length === 0 ? chatStore.selectedTeams : [],
+        projects: chatStore.selectedFileIds.length === 0 ? chatStore.selectedProjects : [],
       }),
     })
 

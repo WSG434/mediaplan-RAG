@@ -9,21 +9,21 @@ use App\Entity\MediaFile;
 final class ContextBuilder
 {
     /**
-     * @param array<int, array{data: array<string, mixed>, score: float, team: string|null, file_name: string|null}> $rows
+     * @param array<int, array{data: array<string, mixed>, score: float, project: string|null, file_name: string|null}> $rows
      * @param MediaFile[] $activeFiles  Full list of active files (for accurate metadata)
      */
     public function buildSystemPrompt(array $rows, array $activeFiles = []): string
     {
         // Metadata from actual DB state, not from sampled rows
         $allFileNames = array_map(fn(MediaFile $f) => $f->getName(), $activeFiles);
-        $allTeams     = array_values(array_unique(array_filter(
-            array_map(fn(MediaFile $f) => $f->getTeam(), $activeFiles),
+        $allProjects     = array_values(array_unique(array_filter(
+            array_map(fn(MediaFile $f) => $f->getProject(), $activeFiles),
         )));
 
         $totalFiles = count($activeFiles);
-        $totalTeams = count($allTeams);
+        $totalProjects = count($allProjects);
         $filesStr   = implode(', ', $allFileNames);
-        $teamsStr   = !empty($allTeams) ? implode(', ', $allTeams) : 'unknown';
+        $projectsStr   = !empty($allProjects) ? implode(', ', $allProjects) : 'unknown';
 
         // Row context from RAG
         $lines = [];
@@ -32,7 +32,7 @@ final class ContextBuilder
             foreach ($row['data'] as $key => $value) {
                 $parts[] = "{$key}: {$value}";
             }
-            $teamLabel = $row['team'] ? "[{$row['team']}] " : '';
+            $teamLabel = $row['project'] ? "[{$row['project']}] " : '';
             $lines[]   = "Row {$i} {$teamLabel}" . implode(' | ', $parts);
         }
 
@@ -45,7 +45,7 @@ final class ContextBuilder
 
             Dataset summary (authoritative):
             - Files loaded: {$totalFiles} ({$filesStr})
-            - Teams: {$totalTeams} ({$teamsStr})
+            - Projects: {$totalProjects} ({$projectsStr})
             - Rows sampled for context: {$totalRows}
 
             Respond with a JSON object in this exact format (no markdown, no code blocks):
@@ -66,7 +66,7 @@ final class ContextBuilder
     }
 
     /**
-     * @param array<int, array{id: int, name: string, team: string|null, columns: string[], rows_count: int|null, uploaded_at: string}> $fileStats
+     * @param array<int, array{id: int, name: string, project: string|null, columns: string[], rows_count: int|null, uploaded_at: string}> $fileStats
      */
     public function buildRoutingSystemPrompt(array $fileStats): string
     {

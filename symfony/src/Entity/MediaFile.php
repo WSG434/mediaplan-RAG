@@ -31,8 +31,8 @@ final class MediaFile
     #[ORM\Column(name: 'status', type: 'string', length: 20, enumType: MediaFileStatus::class, options: ['default' => 'queued'])]
     private MediaFileStatus $status = MediaFileStatus::QUEUED;
 
-    #[ORM\Column(name: 'team', type: 'text', nullable: true)]
-    private ?string $team = null;
+    #[ORM\Column(name: 'project', type: 'text', nullable: true)]
+    private ?string $project = null;
 
     /** @var string[]|null */
     #[ORM\Column(name: 'columns', type: 'json', nullable: true)]
@@ -58,12 +58,12 @@ final class MediaFile
         string $name,
         string $s3Key,
         string $md5Hash,
-        ?string $team = null,
+        ?string $project = null,
     ) {
         $this->name = $name;
         $this->s3Key = $s3Key;
         $this->md5Hash = $md5Hash;
-        $this->team = $team;
+        $this->project = $project;
         $this->uploadedAt = CarbonImmutable::now();
     }
 
@@ -97,6 +97,11 @@ final class MediaFile
     public function archive(): void
     {
         $this->status = MediaFileStatus::ARCHIVED;
+    }
+
+    public function restore(): void
+    {
+        $this->status = MediaFileStatus::ACTIVE;
     }
 
     public function clearReviewFlag(): void
@@ -135,9 +140,9 @@ final class MediaFile
         return $this->status;
     }
 
-    public function getTeam(): ?string
+    public function getProject(): ?string
     {
-        return $this->team;
+        return $this->project;
     }
 
     /** @return string[]|null */
